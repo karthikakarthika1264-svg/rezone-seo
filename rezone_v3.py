@@ -143,7 +143,7 @@ with tab1:
     if p_name and len(p_phone) >= 10:
         clean_phone = "91" + p_phone.strip()[-10:]
         encoded_msg = urllib.parse.quote(msg)
-        wa_url = "https://whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
+        wa_url = f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
         st.link_button("🚀 Open WhatsApp & Send Message", wa_url, type="primary")
         if st.button("✅ Mark as Sent (Save to Monthly Report)"):
             log_activity(clinic["name"], "WhatsApp Reminder", f"{rem_type} sent to {p_name} ({p_phone})")
