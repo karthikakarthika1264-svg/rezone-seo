@@ -83,15 +83,26 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
     ist_now = datetime.now(IST).strftime("%Y-%m-%d %I:%M %p")
     row_values = [ist_now, clinic_id, clinic_name, action_type, patient_name, str(patient_phone), details]
     
+    # 1. Save to Individual Clinic Tab
     ws = get_clinic_worksheet(clinic_id)
     if ws is not None:
         try:
             if not ws.row_values(1):
                 ws.append_row(COLUMNS)
             ws.append_row(row_values)
-            return
         except Exception as e:
             st.error(f"Google Sheet Save Error: {e}")
+
+    # 2. Also Save to Growth Partner Master Backup Tab ('rezone_master_backup')
+    master_ws = get_clinic_worksheet("rezone_master_backup")
+    if master_ws is not None:
+        try:
+            if not master_ws.row_values(1):
+                master_ws.append_row(COLUMNS)
+            master_ws.append_row(row_values)
+            return
+        except Exception:
+            pass
 
     local_csv = f"{clinic_id}_backup_logs.csv"
     df = load_clinic_logs(clinic_id)
