@@ -24,8 +24,8 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         LOGO_PATH = fname
         break
 
-# --- GOOGLE SHEETS MULTI-TAB DATABASE (AUTO-CREATES SEPARATE TAB PER CLINIC) ---
-SHEET_NAME = "Rezone_clinic_data"
+# --- GOOGLE SHEETS MULTI-TAB DATABASE (DIRECT SHEET ID CONNECTION) ---
+SHEET_ID = "1ouyOOe6HKY0fJW34EDaQy9OA80VlbZusliag5359wp8"
 COLUMNS = ["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]
 
 @st.cache_resource
@@ -34,7 +34,7 @@ def get_gsheet_spreadsheet():
         return None
     try:
         client = gspread.service_account_from_dict(dict(st.secrets["gcp_service_account"]))
-        return client.open(SHEET_NAME)
+        return client.open_by_key(SHEET_ID)
     except Exception as e:
         st.sidebar.error(f"GSheet Error: {repr(e)}")
         return None
@@ -322,7 +322,7 @@ if is_partner:
     if get_gsheet_spreadsheet() is not None:
         st.sidebar.success(f"☁️ Cloud Sync: ACTIVE (Tab: {selected_key})")
     else:
-        st.sidebar.warning("⚠️ Local Storage Mode (Check GSheet Name & APIs)")
+        st.sidebar.warning("⚠️ Local Storage Mode (Check Sheet Share Permission)")
 else:
     st.sidebar.caption("👩‍⚕️ Clinic Reception Desk")
     selected_key = current_user
