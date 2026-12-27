@@ -24,7 +24,7 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         LOGO_PATH = fname
         break
 
-# --- GOOGLE SHEETS MULTI-TAB DATABASE (DIRECT SHEET ID CONNECTION) ---
+# --- GOOGLE SHEETS MULTI-TAB DATABASE (DIRECT SHEET ID + MASTER BACKUP) ---
 SHEET_ID = "1ouyOOe6HKY0fJW34EDaQy9OA80VJbZusliag53S9wp8"
 COLUMNS = ["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]
 
@@ -93,7 +93,7 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
         except Exception as e:
             st.error(f"Google Sheet Save Error: {e}")
 
-    # 2. Also Save to Growth Partner Master Backup Tab ('rezone_master_backup')
+    # 2. Save to Growth Partner Master Backup Tab ('rezone_master_backup')
     master_ws = get_clinic_worksheet("rezone_master_backup")
     if master_ws is not None:
         try:
@@ -110,17 +110,18 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
     df = pd.concat([df, new_row], ignore_index=True)
     df.to_csv(local_csv, index=False)
 
-# --- 3D CARTOON IMAGE GENERATOR (FREE & RELIABLE) ---
-def fetch_3d_cartoon_image(specialty, tip_text):
-    seed = random.randint(1000, 99999)
+# --- KEYWORD-BASED COMMON PEOPLE ACTIVITY ILLUSTRATION ---
+def fetch_activity_illustration(keyword, specialty):
+    seed = random.randint(1000, 999999)
+    # Focuses strictly on everyday people doing the healthy activity (diet, exercise, care)
     scene_desc = (
-        f"cute 3d pixar disney style animation render of a friendly Indian doctor in white coat "
-        f"and a happy smiling patient walking outdoors in morning sunlight, healthy lifestyle, "
-        f"medical care for {specialty}, soft pastel 3d clay render, vibrant colors, no text, no watermark"
+        f"3d pixar style cheerful medical infographic illustration showing everyday Indian people "
+        f"practicing '{keyword}' ({specialty}), healthy diet food bowl, morning exercise, yoga, "
+        f"bright clean pastel background, vibrant flat 3d vector style, no doctors, no text, no watermark"
     )
     encoded_prompt = urllib.parse.quote(scene_desc)
     domain = "pollinations" + ".ai"
-    url = f"https://image.{domain}/prompt/{encoded_prompt}?width=640&height=640&seed={seed}&nologo=true"
+    url = f"https://image.{domain}/prompt/{encoded_prompt}?width=760&height=520&seed={seed}&nologo=true"
     
     try:
         headers = {"User-Agent": "Mozilla/5.0"}
@@ -131,45 +132,54 @@ def fetch_3d_cartoon_image(specialty, tip_text):
         pass
     return None
 
-def build_poster_png(clinic, title, offer_text, cta_text, accent_color, cartoon_bytes):
-    canvas = Image.new("RGB", (1080, 1200), color="#F8FAFC")
+def build_infographic_poster_png(clinic, keyword_title, bullet_points_text, cta_text, accent_color, art_bytes):
+    canvas = Image.new("RGB", (1080, 1320), color="#F1F5F9")
     draw = ImageDraw.Draw(canvas)
     
-    draw.rectangle([0, 0, 1080, 170], fill=accent_color)
-    font_lg = ImageFont.load_default(size=46)
-    font_md = ImageFont.load_default(size=34)
-    font_sm = ImageFont.load_default(size=26)
+    # Top Clinic Header Banner
+    draw.rectangle([0, 0, 1080, 165], fill=accent_color)
+    font_xl = ImageFont.load_default(size=44)
+    font_lg = ImageFont.load_default(size=34)
+    font_md = ImageFont.load_default(size=29)
+    font_sm = ImageFont.load_default(size=24)
     
-    draw.text((50, 35), clinic["name"], fill="#FFFFFF", font=font_lg)
-    draw.text((50, 105), f"{clinic['doctor']} • {clinic['specialty']}", fill="#BAE6FD", font=font_sm)
+    draw.text((45, 30), clinic["name"], fill="#FFFFFF", font=font_xl)
+    draw.text((45, 98), f"{clinic['doctor']} • {clinic['specialty']}", fill="#E0F2FE", font=font_sm)
     
-    if cartoon_bytes:
-        try:
-            cartoon_img = Image.open(io.BytesIO(cartoon_bytes)).convert("RGB")
-            cartoon_img = cartoon_img.resize((620, 620))
-            canvas.paste(cartoon_img, (230, 200))
-        except Exception:
-            cartoon_bytes = None
-            
-    if not cartoon_bytes:
-        draw.rounded_rectangle([230, 200, 850, 820], radius=40, fill="#E0F2FE", outline=accent_color, width=6)
-        draw.ellipse([430, 260, 650, 480], fill="#0D9488")
-        draw.rectangle([520, 310, 560, 430], fill="#FFFFFF")
-        draw.rectangle([480, 350, 600, 390], fill="#FFFFFF")
-        draw.text((345, 530), "HEALTHY LIVING GUIDE", fill=accent_color, font=font_md)
-        draw.text((385, 585), f"By {clinic['doctor']}", fill="#0F4C81", font=font_sm)
+    # Topic Pill Banner
+    draw.rounded_rectangle([45, 185, 1035, 255], radius=16, fill="#0D9488")
+    draw.text((70, 203), f"📌 {keyword_title.upper()}", fill="#FFFFFF", font=font_lg)
 
-    draw.rounded_rectangle([60, 845, 1020, 1085], radius=24, fill="#FFFFFF", outline=accent_color, width=4)
-    draw.text((90, 865), f"💡 {title}", fill=accent_color, font=font_sm)
+    # Center Everyday People Activity Illustration (760x500)
+    if art_bytes:
+        try:
+            art_img = Image.open(io.BytesIO(art_bytes)).convert("RGB")
+            art_img = art_img.resize((760, 500))
+            canvas.paste(art_img, (160, 275))
+        except Exception:
+            art_bytes = None
+            
+    if not art_bytes:
+        draw.rounded_rectangle([160, 275, 920, 775], radius=30, fill="#E0F2FE", outline=accent_color, width=5)
+        draw.text((310, 490), f"HEALTHY HABITS: {keyword_title.upper()}", fill=accent_color, font=font_md)
+
+    # Bottom 3-Point Infographic Action Card (Manipal / NKC Style)
+    draw.rounded_rectangle([45, 795, 1035, 1205], radius=24, fill="#FFFFFF", outline=accent_color, width=4)
+    draw.text((75, 815), "✅ DAILY SELF-CARE & DIET CHECKLIST:", fill=accent_color, font=font_sm)
     
-    wrapped_lines = textwrap.wrap(offer_text, width=44)
-    y_text = 915
-    for line in wrapped_lines[:3]:
-        draw.text((90, y_text), line, fill="#1E293B", font=font_md)
-        y_text += 46
+    raw_lines = [line.strip() for line in bullet_points_text.split("\n") if line.strip()]
+    y_cursor = 865
+    for idx, item in enumerate(raw_lines[:4]):
+        clean_item = item.lstrip("-•*1234. ")
+        wrapped = textwrap.wrap(f"• {clean_item}", width=54)
+        for w_line in wrapped[:2]:
+            draw.text((75, y_cursor), w_line, fill="#1E293B", font=font_md)
+            y_cursor += 38
+        y_cursor += 12
     
-    draw.rectangle([0, 1115, 1080, 1200], fill="#0D9488")
-    draw.text((50, 1140), f"📞 {cta_text}", fill="#FFFFFF", font=font_md)
+    # Bottom Contact Bar
+    draw.rectangle([0, 1230, 1080, 1320], fill=accent_color)
+    draw.text((45, 1258), f"📞 {cta_text}", fill="#FFFFFF", font=font_md)
     
     buf = io.BytesIO()
     canvas.save(buf, format="PNG")
@@ -263,8 +273,8 @@ CLINICS = {
     }
 }
 
-if "ai_generated_tip" not in st.session_state:
-    st.session_state.ai_generated_tip = ""
+if "ai_generated_tips" not in st.session_state:
+    st.session_state.ai_generated_tips = ""
 
 if "ai_cartoon_bytes" not in st.session_state:
     st.session_state.ai_cartoon_bytes = None
@@ -288,7 +298,7 @@ if st.session_state.logged_in_user is None:
     st.markdown("""
     <div class="hero-banner" style="text-align: center;">
         <h1>🩺 Rezone Solutions — Clinic Growth & Patient Retention Suite</h1>
-        <p>Coimbatore Healthcare Growth Portal • Automated Reviews, Reminders & AI Health Posters</p>
+        <p>Coimbatore Healthcare Growth Portal • Automated Reviews, Reminders & AI Health Infographics</p>
     </div>
     """, unsafe_allow_html=True)
     
@@ -345,7 +355,7 @@ st.sidebar.info(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doctor'
 
 if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in_user = None
-    st.session_state.ai_generated_tip = ""
+    st.session_state.ai_generated_tips = ""
     st.session_state.ai_cartoon_bytes = None
     st.session_state.final_poster_bytes = None
     st.session_state.ready_chat = None
@@ -458,7 +468,7 @@ if not is_partner:
 else:
     tab1, tab2, tab3, tab4 = st.tabs([
         "📊 Clinic Progress & Reports",
-        "🎨 3D Cartoon AI Poster",
+        "🎨 Health Infographic Poster",
         "📱 Review QR Code",
         "⭐ 1-Click Review Reply"
     ])
@@ -466,7 +476,7 @@ else:
     # === PARTNER TAB 1: PROGRESS REPORTS ===
     with tab1:
         st.subheader(f"📈 Monthly Growth Report — {clinic['name']}")
-        st.caption(f"Dedicated Google Sheet Tab: `{selected_key}` — survives app reboots and updates automatically.")
+        st.caption(f"Dedicated Google Sheet Tab: `{selected_key}` — also backed up to `rezone_master_backup`.")
 
         all_logs_df = load_all_clinics_logs(client_keys)
         if not all_logs_df.empty:
@@ -488,57 +498,77 @@ else:
         else:
             st.info(f"No patient logs recorded yet in tab '{selected_key}'.")
 
-    # === PARTNER TAB 2: 3D CARTOON AI ILLUSTRATION POSTER ===
+    # === PARTNER TAB 2: KEYWORD-BASED HEALTH INFOGRAPHIC POSTER ===
     with tab2:
-        st.subheader("🎨 3D Cartoon Medical Illustration & Health Tip Poster")
-        st.caption("Creates cute 3D Pixar-style cartoon doctor & patient artwork + doctor health tip automatically.")
+        st.subheader("🎨 Patient Health Infographic Poster (Diet, Exercise & Self-Care)")
+        st.caption("Type any health keyword (e.g., Diabetes Diet, Tooth Care, Yoga for Back Pain) to generate a custom infographic!")
         col_p1, col_p2 = st.columns([1.1, 1])
         
         with col_p1:
             st.info(f"Specialty: **{clinic['specialty']}** ({clinic['doctor']})")
-            poster_title = st.text_input("Poster Tagline", value="DOCTOR'S DAILY HEALTH TIP")
-            poster_offer = st.text_area(
-                "Health Tip Text",
-                value=st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Drink plenty of water and take a 20-minute morning walk daily for good health.",
-                height=80
+            
+            default_kw = "Tips to Prevent Diabetes & Healthy Diet" if "Diabetes" in clinic["specialty"] else "Daily Dental Care & Cavity Prevention Tips"
+            topic_keyword = st.text_input(
+                "🔍 Search Keyword / Poster Topic (எதைப் பற்றி போஸ்டர் வேண்டும்?)",
+                value=default_kw,
+                placeholder="e.g., Diabetes Diet & Walking, Brushing Tips, BP Control Foods"
+            )
+            
+            default_bullets = (
+                "Eat high-fiber foods like millets, greens, and legumes daily\n"
+                "Walk briskly or do yoga for 30 minutes every morning\n"
+                "Avoid sugary drinks, refined flour, and late-night snacks"
+            )
+            poster_bullets = st.text_area(
+                "📋 3 Actionable Diet / Exercise Tips (Auto-Generated by AI or Edit Manually):",
+                value=st.session_state.ai_generated_tips if st.session_state.ai_generated_tips else default_bullets,
+                height=115
             )
             poster_cta = st.text_input("Clinic Contact Footer", value=f"Appointments: {clinic['phone']} | {clinic['area']}")
             accent_color = st.color_picker("Card Accent Color", "#0F4C81")
 
-            if st.button("🪄 Generate 3D Cartoon & AI Health Tip Poster", type="primary", use_container_width=True):
-                with st.spinner(f"Creating 3D cartoon doctor & health tip for {clinic['doctor']}..."):
-                    tip_clean = poster_offer
+            if st.button("🪄 Search & Generate Custom Health Infographic", type="primary", use_container_width=True):
+                with st.spinner(f"Creating custom diet & exercise infographic for '{topic_keyword}'..."):
+                    generated_text = poster_bullets
                     if "GEMINI_API_KEY" in st.secrets:
                         try:
                             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+                            focus_angles = [
+                                "Focus on specific Indian foods to eat, morning exercise, and one habit to avoid.",
+                                "Focus on portion control, daily physical activity, and routine self-care.",
+                                "Focus on healthy breakfast choices, hydration, and stress/sleep balance."
+                            ]
+                            chosen_angle = random.choice(focus_angles)
                             tip_prompt = (
-                                f"Write 1 short, friendly daily patient health tip in simple English "
-                                f"specifically related to '{clinic['specialty']}' for {clinic['doctor']} at {clinic['name']}. "
-                                f"Keep it under 18 words. No emojis, plain text only."
+                                f"Create exactly 3 short, practical patient self-care bullet points for the topic: '{topic_keyword}' "
+                                f"(Clinic specialty: {clinic['specialty']}). {chosen_angle} "
+                                f"Each bullet point must be 10 to 14 words long, starting with a strong action verb (Eat, Walk, Avoid, Brush, Practice). "
+                                f"Output ONLY the 3 lines without numbers or emojis."
                             )
                             tip_res = client.models.generate_content(
                                 model="gemini-3.5-flash-lite",
                                 contents=tip_prompt,
                             )
-                            tip_clean = tip_res.text.strip()
-                            st.session_state.ai_generated_tip = tip_clean
+                            generated_text = tip_res.text.strip()
+                            st.session_state.ai_generated_tips = generated_text
                         except Exception:
                             pass
 
-                    cartoon_bytes = fetch_3d_cartoon_image(clinic["specialty"], tip_clean)
-                    if cartoon_bytes:
-                        st.session_state.ai_cartoon_bytes = cartoon_bytes
+                    # Generate Everyday People Activity Illustration matching the keyword
+                    art_bytes = fetch_activity_illustration(topic_keyword, clinic["specialty"])
+                    if art_bytes:
+                        st.session_state.ai_cartoon_bytes = art_bytes
                     
-                    final_png = build_poster_png(
-                        clinic, poster_title, tip_clean, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
+                    final_png = build_infographic_poster_png(
+                        clinic, topic_keyword, generated_text, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
                     )
                     st.session_state.final_poster_bytes = final_png
-                    save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", tip_clean[:50])
+                    save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", topic_keyword[:50])
                     st.rerun()
 
-            if st.button("🔄 Refresh Poster with Edited Text", use_container_width=True):
-                final_png = build_poster_png(
-                    clinic, poster_title, poster_offer, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
+            if st.button("🔄 Update Poster with Edited Tips", use_container_width=True):
+                final_png = build_infographic_poster_png(
+                    clinic, topic_keyword, poster_bullets, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
                 )
                 st.session_state.final_poster_bytes = final_png
                 st.rerun()
@@ -547,19 +577,19 @@ else:
             if st.session_state.final_poster_bytes:
                 st.image(
                     st.session_state.final_poster_bytes,
-                    caption="3D Cartoon Health Tip Poster (WhatsApp Status & Google Post Ready)",
+                    caption=f"Infographic Poster: {topic_keyword}",
                     use_container_width=True
                 )
                 st.download_button(
-                    "⬇️ Download 3D Cartoon Poster (PNG)",
+                    "⬇️ Download Health Infographic Poster (PNG)",
                     data=st.session_state.final_poster_bytes,
-                    file_name=f"{selected_key}_3d_cartoon_poster.png",
+                    file_name=f"{selected_key}_health_infographic.png",
                     mime="image/png",
                     type="primary",
                     use_container_width=True
                 )
             else:
-                st.info("Click **'🪄 Generate 3D Cartoon & AI Health Tip Poster'** on the left to create your 3D doctor & patient cartoon poster!")
+                st.info("Enter any **Keyword / Topic** on the left (e.g., *Diabetes Diet & Yoga*) and click **'🪄 Search & Generate Custom Health Infographic'**!")
 
     # === PARTNER TAB 3: QR CODE ===
     with tab3:
