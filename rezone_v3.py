@@ -408,6 +408,6 @@ if is_admin:
             df = pd.DataFrame(st.session_state.activity_log)
             st.dataframe(df, use_container_width=True)
             csv = df.to_csv(index=False).encode("utf-8")
-             st.download_button("⬇️ Download Monthly Report (CSV / Excel)", data=csv, file_name=f"{selected_key}_monthly_report.csv", mime="text/csv")
+            st.download_button("⬇️ Download Monthly Report (CSV / Excel)", data=csv, file_name=f"{selected_key}_monthly_report.csv", mime="text/csv")
         else:
             st.info("No activities logged yet in this session. Generate a poster or send a WhatsApp reminder to see logs here!")
