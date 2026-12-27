@@ -8,6 +8,8 @@ import textwrap
 import os
 from datetime import datetime, timezone, timedelta
 from google import genai
+import gspread
+from google.oauth2.service_account import Credentials
 
 st.set_page_config(page_title="Rezone Solutions - Local SEO Suite", page_icon="🩺", layout="wide")
 
@@ -21,28 +23,63 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         LOGO_PATH = fname
         break
 
-# --- PERMANENT CSV DATABASE FOR PROGRESS REPORTS ---
-LOG_FILE = "clinic_progress_logs.csv"
+# --- GOOGLE SHEETS PERMANENT DATABASE CONNECTION (WITH FALLBACK) ---
+SHEET_NAME = "Rezone_Clinic_Logs"
+LOCAL_BACKUP_CSV = "clinic_progress_logs.csv"
+COLUMNS = ["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]
+
+def get_gsheet_worksheet():
+    if "gcp_service_account" not in st.secrets:
+        return None
+    try:
+        scopes = [
+            "https://googleapis.com",
+            "https://googleapis.com"
+        ]
+        creds = Credentials.from_service_account_info(
+            dict(st.secrets["gcp_service_account"]), scopes=scopes
+        )
+        client = gspread.authorize(creds)
+        sheet = client.open(SHEET_NAME).sheet1
+        return sheet
+    except Exception:
+        return None
 
 def load_logs():
-    if os.path.exists(LOG_FILE):
-        return pd.read_csv(LOG_FILE)
-    return pd.DataFrame(columns=["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"])
+    ws = get_gsheet_worksheet()
+    if ws is not None:
+        try:
+            records = ws.get_all_records()
+            if records:
+                return pd.DataFrame(records)
+            return pd.DataFrame(columns=COLUMNS)
+        except Exception:
+            pass
+    # Fallback to local CSV if Google Sheet is not configured yet
+    if os.path.exists(LOCAL_BACKUP_CSV):
+        return pd.read_csv(LOCAL_BACKUP_CSV)
+    return pd.DataFrame(columns=COLUMNS)
 
 def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, details):
-    df = load_logs()
     ist_now = datetime.now(IST).strftime("%Y-%m-%d %I:%M %p")
-    new_row = pd.DataFrame([{
-        "Date": ist_now,
-        "Clinic_ID": clinic_id,
-        "Clinic_Name": clinic_name,
-        "Action_Type": action_type,
-        "Patient_Name": patient_name,
-        "Patient_Phone": str(patient_phone),
-        "Details": details
-    }])
+    row_values = [ist_now, clinic_id, clinic_name, action_type, patient_name, str(patient_phone), details]
+    
+    ws = get_gsheet_worksheet()
+    if ws is not None:
+        try:
+            # Ensure header exists if sheet is completely blank
+            if not ws.row_values(1):
+                ws.append_row(COLUMNS)
+            ws.append_row(row_values)
+            return
+        except Exception:
+            pass
+
+    # Fallback save to local CSV
+    df = load_logs()
+    new_row = pd.DataFrame([dict(zip(COLUMNS, row_values))])
     df = pd.concat([df, new_row], ignore_index=True)
-    df.to_csv(LOG_FILE, index=False)
+    df.to_csv(LOCAL_BACKUP_CSV, index=False)
 
 # --- CATCHY MEDICAL SAAS DESIGN CSS ---
 st.markdown("""
@@ -192,12 +229,17 @@ if is_admin:
         options=[k for k in CLINICS.keys() if k != "admin"],
         format_func=lambda x: CLINICS[x]["name"]
     )
+    # Show Cloud Sync Status to Admin
+    if get_gsheet_worksheet() is not None:
+        st.sidebar.success("☁️ Google Sheets Sync: ACTIVE")
+    else:
+        st.sidebar.warning("⚠️ Local Storage Mode (Add gcp_service_account in Secrets for Permanent Sync)")
 else:
     st.sidebar.caption("👩‍⚕️ Clinic Reception Desk")
     selected_key = current_user
 
 clinic = CLINICS[selected_key]
-st.sidebar.success(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doctor']}\n📍 {clinic['area']}")
+st.sidebar.info(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doctor']}\n📍 {clinic['area']}")
 
 if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in_user = None
@@ -205,7 +247,7 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.ready_chat = None
     st.rerun()
 
-# Load Logs for Live Metrics
+# Load Logs (Automatically fetches from Google Sheets even after reboot!)
 logs_df = load_logs()
 clinic_logs = logs_df[logs_df["Clinic_ID"] == selected_key] if not logs_df.empty else pd.DataFrame()
 
@@ -232,11 +274,11 @@ with k4:
     st.markdown(f'<div class="stat-card purple"><div class="stat-title">Admin SEO Tasks</div><div class="stat-val">{seo_tasks}</div></div>', unsafe_allow_html=True)
 
 # ==============================================================================
-# VIEW 1: CLINIC RECEPTIONIST VIEW (AUTO-LOG + DIRECT LAPTOP & MOBILE CHAT)
+# VIEW 1: CLINIC RECEPTIONIST VIEW (AUTO-LOG + SINGLE UNIVERSAL WHATSAPP BUTTON)
 # ==============================================================================
 if not is_admin:
     st.subheader("📲 Patient Review & Next Appointment WhatsApp Sender")
-    st.caption("Enter patient details and click Prepare. It automatically logs to Admin Report and opens direct WhatsApp chat.")
+    st.caption("Enter patient details and click Prepare. Works on Mobile App, Laptop Web & PC Software.")
     
     c1, c2 = st.columns(2)
     with c1:
@@ -283,32 +325,27 @@ if not is_admin:
         clean_phone = "91" + clean_digits[-10:]
         encoded_msg = urllib.parse.quote(msg)
         
-        wa_web_url = "https://whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
-        wa_mob_url = "whatsapp://send?phone=" + clean_phone + "&text=" + encoded_msg
+        # Universal WhatsApp Link (Auto-detects Mobile App, Laptop Web, or PC Software)
+        universal_wa_url = "https://api." + "whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
         
         if st.button(f"🚀 Prepare & Auto-Log Message for {p_name}", type="primary", use_container_width=True):
             save_log(selected_key, clinic["name"], action_category, p_name, clean_digits[-10:], rem_type)
             st.session_state.ready_chat = {
                 "name": p_name,
                 "phone": clean_digits[-10:],
-                "web_url": wa_web_url,
-                "mob_url": wa_mob_url
+                "wa_url": universal_wa_url
             }
             st.rerun()
 
         if st.session_state.ready_chat and st.session_state.ready_chat["phone"] == clean_digits[-10:]:
             rc = st.session_state.ready_chat
-            st.success(f"✅ Auto-Logged in Admin Report! Click below to open **{rc['name']}**'s chat directly:")
-            b1, b2 = st.columns(2)
-            with b1:
-                st.link_button(f"💻 Open Laptop WhatsApp Web ({rc['name']})", rc["web_url"], type="primary", use_container_width=True)
-            with b2:
-                st.link_button(f"📱 Open Mobile WhatsApp App ({rc['name']})", rc["mob_url"], use_container_width=True)
+            st.success(f"✅ Auto-Logged! Tap below to open **{rc['name']}**'s WhatsApp chat directly:")
+            st.link_button(f"💬 Send WhatsApp to {rc['name']}", rc["wa_url"], type="primary", use_container_width=True)
     else:
         st.warning("Enter Patient Name and 10-digit Mobile Number above.")
 
     st.divider()
-    st.subheader("📋 Today's Sent List (Auto-Recorded)")
+    st.subheader("📋 Sent History (Auto-Synced)")
     if not clinic_logs.empty:
         st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]].iloc[::-1].head(15), use_container_width=True)
     else:
@@ -328,7 +365,7 @@ else:
     # === ADMIN TAB 1: PROGRESS REPORTS ===
     with tab1:
         st.subheader(f"📈 Monthly Progress Report — {clinic['name']}")
-        st.caption("Automatically tracks every patient contacted by clinic receptionists and every SEO task completed.")
+        st.caption("Synced with Google Sheets — survives app reboots and updates automatically.")
 
         if not logs_df.empty:
             st.markdown("#### 🏥 Overall Network Summary (All Clinics)")
@@ -351,7 +388,7 @@ else:
         else:
             st.info("No activity recorded yet across clinics.")
 
-    # === ADMIN TAB 2: AI & AUTO SEO POSTER (UPDATED TO gemini-3.5-flash-lite) ===
+    # === ADMIN TAB 2: AI & AUTO SEO POSTER ===
     with tab2:
         st.subheader("🤖 AI Doctor-Specific Health Tip & SEO Poster Generator")
         col_p1, col_p2 = st.columns([1.1, 1])
