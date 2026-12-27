@@ -25,7 +25,7 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         break
 
 # --- GOOGLE SHEETS MULTI-TAB DATABASE (DIRECT SHEET ID CONNECTION) ---
-SHEET_ID = "1ouyOOe6HKY0fJW34EDaQy9OA80VlbZusliag5359wp8"
+SHEET_ID = "1ouyOOe6HKY0fJW34EDaQy9OA80VJbZusliag53S9wp8"
 COLUMNS = ["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]
 
 @st.cache_resource
