@@ -150,10 +150,10 @@ if st.session_state.logged_in_user is None:
                     st.error("Invalid Username or Password!")
     with col2:
         st.info("""
-        *Demo Login Credentials:*
-        * *Master Admin:* admin / admin123
-        * *Clinic 1 (RS Puram):* rspuram_clinic / rs123
-        * *Clinic 2 (Saravanampatti):* saravanampatti_dental / sd123
+        **Demo Login Credentials:**
+        * **Master Admin:** `admin` / `admin123`
+        * **Clinic 1 (RS Puram):** `rspuram_clinic` / `rs123`
+        * **Clinic 2 (Saravanampatti):** `saravanampatti_dental` / `sd123`
         """)
     st.stop()
 
@@ -177,7 +177,7 @@ else:
     selected_key = current_user
 
 clinic = CLINICS[selected_key]
-st.sidebar.success(f"Active: *{clinic['name']}*\n\n👨‍⚕️ {clinic['doctor']}\n📍 {clinic['area']}")
+st.sidebar.success(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doctor']}\n📍 {clinic['area']}")
 
 if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in_user = None
@@ -214,10 +214,10 @@ if is_admin:
 else:
     tab1, = st.tabs(["💬 1-Click WhatsApp Reminder"])
 
-# === TAB 1: 1-CLICK WHATSAPP REMINDER (FOR ALL USERS) ===
+# === TAB 1: 1-CLICK WHATSAPP REMINDER (MOBILE + WEB + PC SOFTWARE) ===
 with tab1:
     st.subheader("📲 Patient Review & Next Appointment WhatsApp Sender")
-    st.caption("Receptionist tool: Select reminder type, enter patient details, and click Send.")
+    st.caption("Receptionist tool: Works seamlessly on Mobile App, Laptop Browser (WhatsApp Web) & PC Software.")
     
     c1, c2 = st.columns(2)
     with c1:
@@ -235,39 +235,45 @@ with tab1:
         next_date = st.date_input("Next Appointment / Due Date (if applicable)")
 
     if rem_type.startswith("1."):
-        msg = (f"வணக்கம் {p_name},\n\nஇன்று {clinic['name']}-க்கு வருகை தந்து {doc_name} அவர்களிடம் ஆலோசனை பெற்றதற்கு மிக்க நன்றி. "
-               f"எங்கள் மருத்துவச் சேவை திருப்தி அளித்திருந்தால், கீழே உள்ள லிங்க்கை கிளிக் செய்து உங்கள் 5-Star Review-ஐப் பகிருமாறு கேட்டுக்கொள்கிறோம்:\n"
-               f"👉 {clinic['review_link']}\n\nநன்றி! — {clinic['name']}, {clinic['area']}")
+        msg = (f"வணக்கம் {p_name},\n\nஇன்று *{clinic['name']}*-க்கு வருகை தந்து *{doc_name}* அவர்களிடம் ஆலோசனை பெற்றதற்கு மிக்க நன்றி. "
+               f"எங்கள் மருத்துவச் சேவை திருப்தி அளித்திருந்தால், கீழே உள்ள லிங்க்கை கிளிக் செய்து உங்கள் *5-Star Review*-ஐப் பகிருமாறு கேட்டுக்கொள்கிறோம்:\n"
+               f"👉 {clinic['review_link']}\n\nநன்றி! — *{clinic['name']}, {clinic['area']}*")
     elif rem_type.startswith("2."):
         msg = (f"வணக்கம் {p_name},\n\n*{clinic['name']}*-ல் நீங்கள் பரிசோதனை செய்து 6 மாதங்கள் நிறைவடைந்துவிட்டன. "
-               f"வழக்கமான பரிசோதனைக்கு (Routine Checkup) {doc_name} அவர்களைச் சந்திக்க முன்பதிவு செய்ய அழைக்கவும்: {clinic['phone']}\n\n"
-               f"இடம்: {clinic['name']}, {clinic['area']}")
+               f"வழக்கமான பரிசோதனைக்கு (Routine Checkup) *{doc_name}* அவர்களைச் சந்திக்க முன்பதிவு செய்ய அழைக்கவும்: *{clinic['phone']}*\n\n"
+               f"இடம்: *{clinic['name']}, {clinic['area']}*")
     elif rem_type.startswith("3."):
-        msg = (f"வணக்கம் {p_name},\n\n*{clinic['name']}-ல் *{doc_name} அவர்களுடனான உங்கள் அடுத்த பிசியோதெரபி / ஆர்த்தோ சிகிச்சை (Next Sitting) "
-               f"{next_date.strftime('%d-%m-%Y')} அன்று திட்டமிடப்பட்டுள்ளது. நேரத்தை மாற்ற அழைக்கவும்: {clinic['phone']}")
+        msg = (f"வணக்கம் {p_name},\n\n*{clinic['name']}*-ல் *{doc_name}* அவர்களுடனான உங்கள் அடுத்த பிசியோதெரபி / ஆர்த்தோ சிகிச்சை (Next Sitting) "
+               f"*{next_date.strftime('%d-%m-%Y')}* அன்று திட்டமிடப்பட்டுள்ளது. நேரத்தை மாற்ற அழைக்கவும்: *{clinic['phone']}*")
     elif rem_type.startswith("4."):
-        msg = (f"வணக்கம் {p_name},\n\nஉங்கள் குழந்தையின் அடுத்த தடுப்பூசி (Vaccination Due) தேதி {next_date.strftime('%d-%m-%Y')} அன்று {clinic['name']}-ல் உள்ளது. "
-               f"{doc_name} அவர்களிடம் முன்பதிவு செய்ய அழைக்கவும்: {clinic['phone']}")
+        msg = (f"வணக்கம் {p_name},\n\nஉங்கள் குழந்தையின் அடுத்த தடுப்பூசி (Vaccination Due) தேதி *{next_date.strftime('%d-%m-%Y')}* அன்று *{clinic['name']}*-ல் உள்ளது. "
+               f"*{doc_name}* அவர்களிடம் முன்பதிவு செய்ய அழைக்கவும்: *{clinic['phone']}*")
     else:
-        msg = (f"வணக்கம் {p_name},\n\n*{clinic['name']}-ல் நீங்கள் எடுத்த *X-Ray / பரிசோதனை அறிக்கையை (Report) {doc_name} அவர்களிடம் காண்பித்து "
-               f"ஆலோசனை பெறுவதற்கான நினைவூட்டல் இது. தொடர்புக்கு: {clinic['phone']}")
+        msg = (f"வணக்கம் {p_name},\n\n*{clinic['name']}*-ல் நீங்கள் எடுத்த *X-Ray / பரிசோதனை அறிக்கையை (Report)* *{doc_name}* அவர்களிடம் காண்பித்து "
+               f"ஆலோசனை பெறுவதற்கான நினைவூட்டல் இது. தொடர்புக்கு: *{clinic['phone']}*")
 
     st.text_area("Message Preview (Auto-Generated):", value=msg, height=160)
 
     if p_name and len(p_phone) >= 10:
         clean_phone = "91" + p_phone.strip()[-10:]
         encoded_msg = urllib.parse.quote(msg)
-        wa_url = f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
         
-        btn_c1, btn_c2 = st.columns(2)
-        with btn_c1:
-            st.link_button("🚀 Open WhatsApp & Send Message", wa_url, type="primary", use_container_width=True)
-        with btn_c2:
-            if st.button("✅ Mark as Sent (Save to Monthly Report)", use_container_width=True):
+        # 3 Universal Links for Mobile App, WhatsApp Web, and PC Desktop Software
+        wa_mobile_url = f"whatsapp://send?phone={clean_phone}&text={encoded_msg}"
+        wa_web_url = "https://whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
+        
+        st.markdown("**Choose your device to send:**")
+        b1, b2, b3 = st.columns(3)
+        with b1:
+            st.link_button("📱 Mobile / PC App", wa_mobile_url, type="primary", use_container_width=True)
+        with b2:
+            st.link_button("💻 WhatsApp Web (Laptop)", wa_web_url, type="secondary", use_container_width=True)
+        with b3:
+            if st.button("✅ Mark as Sent (Log)", use_container_width=True):
                 log_activity(clinic["name"], "WhatsApp Reminder", f"{rem_type} sent to {p_name} ({p_phone})")
-                st.success(f"Logged! Reminder for {p_name} saved to report.")
+                st.success(f"Logged! Reminder for {p_name} saved.")
     else:
-        st.warning("Enter Patient Name and 10-digit Mobile Number to activate the Send button.")
+        st.warning("Enter Patient Name and 10-digit Mobile Number to activate the Send buttons.")
 
 # === ADMIN-ONLY TABS ===
 if is_admin:
@@ -283,7 +289,7 @@ if is_admin:
             )
             
             if "AI Doctor" in poster_mode:
-                st.info(f"Specialty Detected: *{clinic['specialty']}* ({clinic['doctor']})")
+                st.info(f"Specialty Detected: **{clinic['specialty']}** ({clinic['doctor']})")
                 if st.button("🪄 Generate Fresh AI Health Tip", use_container_width=True):
                     if "GEMINI_API_KEY" not in st.secrets:
                         st.error("GEMINI_API_KEY missing in Streamlit Secrets! Add it in Manage App -> Settings -> Secrets.")
