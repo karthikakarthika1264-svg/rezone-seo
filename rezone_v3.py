@@ -24,7 +24,7 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         LOGO_PATH = fname
         break
 
-# --- GOOGLE SHEETS PERMANENT DATABASE CONNECTION (WITH FALLBACK) ---
+# --- GOOGLE SHEETS PERMANENT DATABASE CONNECTION ---
 SHEET_NAME = "Rezone_Clinic_Logs"
 LOCAL_BACKUP_CSV = "clinic_progress_logs.csv"
 COLUMNS = ["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]
@@ -43,7 +43,8 @@ def get_gsheet_worksheet():
         client = gspread.authorize(creds)
         sheet = client.open(SHEET_NAME).sheet1
         return sheet
-    except Exception:
+    except Exception as e:
+        st.sidebar.error(f"GSheet Error: {e}")
         return None
 
 def load_logs():
@@ -71,8 +72,8 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
                 ws.append_row(COLUMNS)
             ws.append_row(row_values)
             return
-        except Exception:
-            pass
+        except Exception as e:
+            st.error(f"Google Sheet Save Error: {e}")
 
     df = load_logs()
     new_row = pd.DataFrame([dict(zip(COLUMNS, row_values))])
@@ -233,7 +234,7 @@ if is_admin:
     if get_gsheet_worksheet() is not None:
         st.sidebar.success("☁️ Google Sheets Sync: ACTIVE")
     else:
-        st.sidebar.warning("⚠️ Local Storage Mode (Add gcp_service_account in Secrets for Permanent Sync)")
+        st.sidebar.warning("⚠️ Local Storage Mode (Check GSheet Name & APIs)")
 else:
     st.sidebar.caption("👩‍⚕️ Clinic Reception Desk")
     selected_key = current_user
@@ -397,12 +398,12 @@ else:
             st.info(f"Specialty: **{clinic['specialty']}** ({clinic['doctor']})")
             if st.button("🪄 Generate 3D Cartoon & AI Health Tip", type="primary", use_container_width=True):
                 if "GEMINI_API_KEY" not in st.secrets:
-                    st.error("GEMINI_API_KEY missing in Streamlit Secrets! Add it in Manage App -> Settings -> Secrets.")
+                    st.error("GEMINI_API_KEY missing in Streamlit Secrets!")
                 else:
                     with st.spinner(f"AI is writing tip & drawing 3D cartoon for {clinic['doctor']}..."):
                         try:
                             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-                            # 1. Generate Doctor-Specific Health Tip
+                            # 1. Generate Doctor-Specific Health Tip using Gemini 3.5 Flash-Lite
                             tip_prompt = (
                                 f"Write 1 short, friendly daily patient health tip in simple English "
                                 f"specifically related to '{clinic['specialty']}' for {clinic['doctor']} at {clinic['name']}. "
@@ -415,41 +416,40 @@ else:
                             tip_clean = tip_res.text.strip()
                             st.session_state.ai_generated_tip = tip_clean
 
-                            # 2. Generate Cute 3D Cartoon Medical Illustration using Imagen
+                            # 2. Generate Cute 3D Cartoon using Nano Banana 2 Lite (gemini-3.1-flash-lite-image)
                             art_prompt = (
                                 f"Cute 3D Pixar-style friendly cartoon illustration representing healthcare tip: '{tip_clean}' "
                                 f"for {clinic['specialty']}. Bright pastel medical colors, clean soft background, "
-                                f"cheerful Indian doctor or cute healthy character, NO text, NO words, NO letters in the image."
+                                f"cheerful Indian doctor and happy patient walking or smiling, NO text, NO words, NO letters in the image."
                             )
-                            img_res = client.models.generate_images(
-                                model="imagen-3.0-generate-002",
-                                prompt=art_prompt,
-                                config=types.GenerateImagesConfig(
-                                    number_of_images=1,
-                                    aspect_ratio="1:1",
-                                    output_mime_type="image/png"
+                            img_res = client.models.generate_content(
+                                model="gemini-3.1-flash-lite-image",
+                                contents=art_prompt,
+                                config=types.GenerateContentConfig(
+                                    response_modalities=["IMAGE"]
                                 )
                             )
-                            for generated_image in img_res.generated_images:
-                                st.session_state.ai_cartoon_bytes = generated_image.image.image_bytes
+                            for part in img_res.candidates[0].content.parts:
+                                if part.inline_data is not None:
+                                    st.session_state.ai_cartoon_bytes = part.inline_data.data
+                                    break
+                            st.success("3D Cartoon & Health Tip generated! Click 'Assemble Final Cartoon Poster' below.")
                         except Exception as e:
-                            st.error(f"AI Generation Note: {e}")
+                            st.error(f"AI Generation Error: {e}")
 
             poster_title = st.text_input("Poster Tagline", value="DOCTOR'S DAILY HEALTH TIP")
             poster_offer = st.text_area(
                 "Health Tip Text",
-                value=st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Click 'Generate 3D Cartoon & AI Health Tip' above!",
+                value=st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Drink plenty of water and walk daily to keep your blood sugar in check.",
                 height=80
             )
             poster_cta = st.text_input("Clinic Contact Footer", value=f"Appointments: {clinic['phone']} | {clinic['area']}")
             accent_color = st.color_picker("Card Accent Color", "#0F4C81")
             
             if st.button("🖼️ Assemble Final Cartoon Poster (PNG)", use_container_width=True):
-                # Create modern social media card (1080x1200)
                 canvas = Image.new("RGB", (1080, 1200), color="#F8FAFC")
                 draw = ImageDraw.Draw(canvas)
                 
-                # Top Rounded-Style Clinic Header
                 draw.rectangle([0, 0, 1080, 170], fill=accent_color)
                 font_lg = ImageFont.load_default(size=46)
                 font_md = ImageFont.load_default(size=34)
@@ -458,7 +458,6 @@ else:
                 draw.text((50, 35), clinic["name"], fill="#FFFFFF", font=font_lg)
                 draw.text((50, 105), f"{clinic['doctor']} • {clinic['specialty']}", fill="#BAE6FD", font=font_sm)
                 
-                # Center 3D Cartoon Artwork (620x620)
                 if st.session_state.ai_cartoon_bytes:
                     cartoon_img = Image.open(io.BytesIO(st.session_state.ai_cartoon_bytes)).convert("RGB")
                     cartoon_img = cartoon_img.resize((620, 620))
@@ -467,7 +466,6 @@ else:
                     draw.rectangle([230, 200, 850, 820], fill="#E0F2FE", outline=accent_color, width=4)
                     draw.text((340, 490), "3D Cartoon Preview Area", fill=accent_color, font=font_md)
                 
-                # Bottom Speech-Bubble Style Tip Card
                 draw.rectangle([60, 845, 1020, 1085], fill="#FFFFFF", outline=accent_color, width=4)
                 draw.text((90, 865), f"💡 {poster_title}", fill=accent_color, font=font_sm)
                 
@@ -477,7 +475,6 @@ else:
                     draw.text((90, y_text), line, fill="#1E293B", font=font_md)
                     y_text += 46
                 
-                # Bottom Contact Bar
                 draw.rectangle([0, 1115, 1080, 1200], fill="#0D9488")
                 draw.text((50, 1140), f"📞 {poster_cta}", fill="#FFFFFF", font=font_md)
                 
@@ -532,13 +529,13 @@ else:
             reply_text = (f"மிக்க நன்றி {r_patient}! {clinic['name']}-ன் சிகிச்சையும், {clinic['doctor']} அவர்களின் ஆலோசனையும் உங்களுக்குத் திருப்தி அளித்ததில் "
                           f"எங்களுக்கு மிக்க மகிழ்ச்சி. {clinic['area']} மக்களுக்கு எப்போதும் சிறந்த மருத்துவச் சேவையை வழங்க நாங்கள் கடமைப்பட்டுள்ளோம்!")
         elif r_type.startswith("Neutral"):
-            reply_text = (f"உங்கள் நேரத்தை ஒதுக்கி கருத்து தெரிவித்ததற்கு நன்றி {r_patient}. அடுத்த முறை நீங்கள் {clinic['name']}-க்கு வரும்போது "
-                          f"இன்னும் சிறப்பான மற்றும் விரைவான அனுபவத்தை வழங்க நாங்கள் தொடர்ந்து முயற்சிப்போம்.")
+            reply_text = (f"உங்கள் கருத்திற்கு நன்றி {r_patient}. {clinic['name']}-ல் எங்கள் சேவையை மேலும் சிறப்பாக்க உங்கள் ஆலோசனைகள் உதவும். "
+                          f"மேலும் விவரங்களுக்கு எங்களைத் தொடர்பு கொள்ளவும்: {clinic['phone']}.")
         else:
-            reply_text = (f"உங்களுக்கு ஏற்பட்ட சிரமத்திற்கு நாங்கள் மனப்பூர்வமாக வருந்துகிறோம் {r_patient}. நோயாளிகளின் நேரத்தையும் ஆரோக்கியத்தையும் நாங்கள் மிகவும் மதிக்கிறோம். "
-                          f"தயவுசெய்து {clinic['phone']} என்ற எண்ணில் எங்களைத் தொடர்பு கொள்ளவும், நாங்கள் உடனடியாக சரிசெய்கிறோம். — {clinic['name']}")
+            reply_text = (f"வணக்கம் {r_patient}, {clinic['name']}-ல் உங்களுக்கு ஏற்பட்ட சிரமத்திற்கு வருந்துகிறோம். உங்கள் அனுபவத்தைச் சரிசெய்ய விரும்புகிறோம். "
+                          f"தயவுசெய்து எங்கள் நிர்வாகத்தை நேரடியாக அழைக்கவும்: {clinic['phone']}.")
             
-        st.text_area("Copy & Paste this Reply into Google Business Profile:", value=reply_text, height=130)
-        if st.button("📋 Log Reply Activity"):
-            save_log(selected_key, clinic["name"], "Review Reply Generated", r_patient, "-", f"{r_type} reply")
-            st.success("Reply logged to progress report!")
+        st.text_area("Ready-to-Copy Google Review Reply:", value=reply_text, height=110)
+        if st.button("Log Review Reply Completed"):
+            save_log(selected_key, clinic["name"], "Review Reply Generated", r_patient if r_patient else "Patient", "-", r_type)
+            st.success("Logged to Clinic Progress Report!")
