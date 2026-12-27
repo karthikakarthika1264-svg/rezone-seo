@@ -8,6 +8,7 @@ import textwrap
 import os
 from datetime import datetime, timezone, timedelta
 from google import genai
+from google.genai import types
 import gspread
 from google.oauth2.service_account import Credentials
 
@@ -55,7 +56,6 @@ def load_logs():
             return pd.DataFrame(columns=COLUMNS)
         except Exception:
             pass
-    # Fallback to local CSV if Google Sheet is not configured yet
     if os.path.exists(LOCAL_BACKUP_CSV):
         return pd.read_csv(LOCAL_BACKUP_CSV)
     return pd.DataFrame(columns=COLUMNS)
@@ -67,7 +67,6 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
     ws = get_gsheet_worksheet()
     if ws is not None:
         try:
-            # Ensure header exists if sheet is completely blank
             if not ws.row_values(1):
                 ws.append_row(COLUMNS)
             ws.append_row(row_values)
@@ -75,7 +74,6 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
         except Exception:
             pass
 
-    # Fallback save to local CSV
     df = load_logs()
     new_row = pd.DataFrame([dict(zip(COLUMNS, row_values))])
     df = pd.concat([df, new_row], ignore_index=True)
@@ -172,6 +170,9 @@ CLINICS = {
 if "ai_generated_tip" not in st.session_state:
     st.session_state.ai_generated_tip = ""
 
+if "ai_cartoon_bytes" not in st.session_state:
+    st.session_state.ai_cartoon_bytes = None
+
 if "logged_in_user" not in st.session_state:
     st.session_state.logged_in_user = None
 
@@ -188,7 +189,7 @@ if st.session_state.logged_in_user is None:
     st.markdown("""
     <div class="hero-banner" style="text-align: center;">
         <h1>🩺 Rezone Solutions — Local SEO & Clinic Retention Suite</h1>
-        <p>Coimbatore Local SEO Management Portal • Automated Reviews, Reminders & AI Posters</p>
+        <p>Coimbatore Local SEO Management Portal • Automated Reviews, Reminders & AI Cartoon Posters</p>
     </div>
     """, unsafe_allow_html=True)
     
@@ -229,7 +230,6 @@ if is_admin:
         options=[k for k in CLINICS.keys() if k != "admin"],
         format_func=lambda x: CLINICS[x]["name"]
     )
-    # Show Cloud Sync Status to Admin
     if get_gsheet_worksheet() is not None:
         st.sidebar.success("☁️ Google Sheets Sync: ACTIVE")
     else:
@@ -244,10 +244,11 @@ st.sidebar.info(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doctor'
 if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in_user = None
     st.session_state.ai_generated_tip = ""
+    st.session_state.ai_cartoon_bytes = None
     st.session_state.ready_chat = None
     st.rerun()
 
-# Load Logs (Automatically fetches from Google Sheets even after reboot!)
+# Load Logs
 logs_df = load_logs()
 clinic_logs = logs_df[logs_df["Clinic_ID"] == selected_key] if not logs_df.empty else pd.DataFrame()
 
@@ -274,7 +275,7 @@ with k4:
     st.markdown(f'<div class="stat-card purple"><div class="stat-title">Admin SEO Tasks</div><div class="stat-val">{seo_tasks}</div></div>', unsafe_allow_html=True)
 
 # ==============================================================================
-# VIEW 1: CLINIC RECEPTIONIST VIEW (AUTO-LOG + SINGLE UNIVERSAL WHATSAPP BUTTON)
+# VIEW 1: CLINIC RECEPTIONIST VIEW
 # ==============================================================================
 if not is_admin:
     st.subheader("📲 Patient Review & Next Appointment WhatsApp Sender")
@@ -324,8 +325,6 @@ if not is_admin:
     if p_name and len(clean_digits) >= 10:
         clean_phone = "91" + clean_digits[-10:]
         encoded_msg = urllib.parse.quote(msg)
-        
-        # Universal WhatsApp Link (Auto-detects Mobile App, Laptop Web, or PC Software)
         universal_wa_url = "https://api." + "whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
         
         if st.button(f"🚀 Prepare & Auto-Log Message for {p_name}", type="primary", use_container_width=True):
@@ -352,12 +351,12 @@ if not is_admin:
         st.info("No messages logged yet.")
 
 # ==============================================================================
-# VIEW 2: MASTER ADMIN VIEW (PROGRESS REPORTS + AI POSTER + QR + REVIEW REPLY)
+# VIEW 2: MASTER ADMIN VIEW
 # ==============================================================================
 else:
     tab1, tab2, tab3, tab4 = st.tabs([
         "📊 Clinic Progress & Reports",
-        "🤖 AI & Auto SEO Poster",
+        "🎨 3D Cartoon AI Poster",
         "📱 Review QR Code",
         "⭐ 1-Click Review Reply"
     ])
@@ -388,86 +387,108 @@ else:
         else:
             st.info("No activity recorded yet across clinics.")
 
-    # === ADMIN TAB 2: AI & AUTO SEO POSTER ===
+    # === ADMIN TAB 2: 3D CARTOON AI ILLUSTRATION POSTER ===
     with tab2:
-        st.subheader("🤖 AI Doctor-Specific Health Tip & SEO Poster Generator")
+        st.subheader("🎨 3D Cartoon Medical Illustration & Health Tip Poster")
+        st.caption("Creates cute 3D Pixar-style cartoon medical artwork + doctor health tip (not a boring pamphlet!).")
         col_p1, col_p2 = st.columns([1.1, 1])
         
         with col_p1:
-            poster_mode = st.radio(
-                "Choose Poster Content Mode:",
-                ["✨ AI Doctor Health Tip (Auto-Generated)", "📝 Custom Camp / Service Offer"],
-                horizontal=True
+            st.info(f"Specialty: **{clinic['specialty']}** ({clinic['doctor']})")
+            if st.button("🪄 Generate 3D Cartoon & AI Health Tip", type="primary", use_container_width=True):
+                if "GEMINI_API_KEY" not in st.secrets:
+                    st.error("GEMINI_API_KEY missing in Streamlit Secrets! Add it in Manage App -> Settings -> Secrets.")
+                else:
+                    with st.spinner(f"AI is writing tip & drawing 3D cartoon for {clinic['doctor']}..."):
+                        try:
+                            client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+                            # 1. Generate Doctor-Specific Health Tip
+                            tip_prompt = (
+                                f"Write 1 short, friendly daily patient health tip in simple English "
+                                f"specifically related to '{clinic['specialty']}' for {clinic['doctor']} at {clinic['name']}. "
+                                f"Keep it under 18 words. No emojis, plain text only."
+                            )
+                            tip_res = client.models.generate_content(
+                                model="gemini-3.5-flash-lite",
+                                contents=tip_prompt,
+                            )
+                            tip_clean = tip_res.text.strip()
+                            st.session_state.ai_generated_tip = tip_clean
+
+                            # 2. Generate Cute 3D Cartoon Medical Illustration using Imagen
+                            art_prompt = (
+                                f"Cute 3D Pixar-style friendly cartoon illustration representing healthcare tip: '{tip_clean}' "
+                                f"for {clinic['specialty']}. Bright pastel medical colors, clean soft background, "
+                                f"cheerful Indian doctor or cute healthy character, NO text, NO words, NO letters in the image."
+                            )
+                            img_res = client.models.generate_images(
+                                model="imagen-3.0-generate-002",
+                                prompt=art_prompt,
+                                config=types.GenerateImagesConfig(
+                                    number_of_images=1,
+                                    aspect_ratio="1:1",
+                                    output_mime_type="image/png"
+                                )
+                            )
+                            for generated_image in img_res.generated_images:
+                                st.session_state.ai_cartoon_bytes = generated_image.image.image_bytes
+                        except Exception as e:
+                            st.error(f"AI Generation Note: {e}")
+
+            poster_title = st.text_input("Poster Tagline", value="DOCTOR'S DAILY HEALTH TIP")
+            poster_offer = st.text_area(
+                "Health Tip Text",
+                value=st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Click 'Generate 3D Cartoon & AI Health Tip' above!",
+                height=80
             )
+            poster_cta = st.text_input("Clinic Contact Footer", value=f"Appointments: {clinic['phone']} | {clinic['area']}")
+            accent_color = st.color_picker("Card Accent Color", "#0F4C81")
             
-            if "AI Doctor" in poster_mode:
-                st.info(f"Specialty Detected: **{clinic['specialty']}** ({clinic['doctor']})")
-                if st.button("🪄 Generate Fresh AI Health Tip", use_container_width=True):
-                    if "GEMINI_API_KEY" not in st.secrets:
-                        st.error("GEMINI_API_KEY missing in Streamlit Secrets! Add it in Manage App -> Settings -> Secrets.")
-                    else:
-                        with st.spinner(f"Writing health tip for {clinic['doctor']}..."):
-                            try:
-                                client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-                                prompt = (
-                                    f"Write 1 short, practical, trustworthy daily patient health tip in simple English "
-                                    f"specifically related to '{clinic['specialty']}' for {clinic['doctor']} at {clinic['name']} in Coimbatore. "
-                                    f"Keep it under 22 words. No emojis, no hashtags, plain text only."
-                                )
-                                response = client.models.generate_content(
-                                    model="gemini-3.5-flash-lite",
-                                    contents=prompt,
-                                )
-                                st.session_state.ai_generated_tip = response.text.strip()
-                            except Exception as e:
-                                st.error(f"AI Error: {e}")
-
-                default_title = "DAILY DOCTOR HEALTH TIP"
-                default_body = st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Click 'Generate Fresh AI Health Tip' above to create a specialty tip!"
-            else:
-                default_title = "General Health & Diabetes Checkup"
-                default_body = "Evening Consultation: 5:30 PM - 9:00 PM"
-
-            poster_title = st.text_input("Service / Camp / Tip Title", value=default_title)
-            poster_offer = st.text_area("Highlight / Timing / AI Tip", value=default_body, height=90)
-            poster_cta = st.text_input("Call to Action", value=f"Book Appointment: {clinic['phone']}")
-            bg_color = st.color_picker("Poster Theme Color", "#0F4C81")
-            
-            if st.button("🎨 Generate SEO Poster", type="primary", use_container_width=True):
-                img = Image.new("RGB", (1080, 1080), color=bg_color)
-                draw = ImageDraw.Draw(img)
+            if st.button("🖼️ Assemble Final Cartoon Poster (PNG)", use_container_width=True):
+                # Create modern social media card (1080x1200)
+                canvas = Image.new("RGB", (1080, 1200), color="#F8FAFC")
+                draw = ImageDraw.Draw(canvas)
                 
-                draw.rectangle([60, 60, 1020, 1020], fill="#FFFFFF", outline="#E0E0E0", width=6)
-                draw.rectangle([60, 60, 1020, 260], fill=bg_color)
+                # Top Rounded-Style Clinic Header
+                draw.rectangle([0, 0, 1080, 170], fill=accent_color)
+                font_lg = ImageFont.load_default(size=46)
+                font_md = ImageFont.load_default(size=34)
+                font_sm = ImageFont.load_default(size=26)
                 
-                font_lg = ImageFont.load_default(size=52)
-                font_md = ImageFont.load_default(size=38)
-                font_sm = ImageFont.load_default(size=30)
+                draw.text((50, 35), clinic["name"], fill="#FFFFFF", font=font_lg)
+                draw.text((50, 105), f"{clinic['doctor']} • {clinic['specialty']}", fill="#BAE6FD", font=font_sm)
                 
-                draw.text((100, 110), clinic["name"], fill="#FFFFFF", font=font_lg)
-                draw.text((100, 185), f"{clinic['doctor']} | {clinic['area']}", fill="#E0F2FE", font=font_sm)
+                # Center 3D Cartoon Artwork (620x620)
+                if st.session_state.ai_cartoon_bytes:
+                    cartoon_img = Image.open(io.BytesIO(st.session_state.ai_cartoon_bytes)).convert("RGB")
+                    cartoon_img = cartoon_img.resize((620, 620))
+                    canvas.paste(cartoon_img, (230, 200))
+                else:
+                    draw.rectangle([230, 200, 850, 820], fill="#E0F2FE", outline=accent_color, width=4)
+                    draw.text((340, 490), "3D Cartoon Preview Area", fill=accent_color, font=font_md)
                 
-                draw.text((100, 320), poster_title, fill="#111827", font=font_md)
+                # Bottom Speech-Bubble Style Tip Card
+                draw.rectangle([60, 845, 1020, 1085], fill="#FFFFFF", outline=accent_color, width=4)
+                draw.text((90, 865), f"💡 {poster_title}", fill=accent_color, font=font_sm)
                 
-                draw.rectangle([100, 410, 980, 680], fill="#F3F4F6", outline="#D1D5DB", width=3)
-                wrapped_lines = textwrap.wrap(poster_offer, width=36)
-                y_text = 440
-                for line in wrapped_lines[:4]:
-                    draw.text((120, y_text), line, fill=bg_color, font=font_md)
-                    y_text += 55
+                wrapped_lines = textwrap.wrap(poster_offer, width=44)
+                y_text = 915
+                for line in wrapped_lines[:3]:
+                    draw.text((90, y_text), line, fill="#1E293B", font=font_md)
+                    y_text += 46
                 
-                draw.rectangle([100, 740, 980, 860], fill="#10B981")
-                draw.text((140, 780), poster_cta, fill="#FFFFFF", font=font_md)
-                draw.text((100, 930), "Trusted Healthcare in Coimbatore | Walk-ins Welcome", fill="#6B7280", font=font_sm)
+                # Bottom Contact Bar
+                draw.rectangle([0, 1115, 1080, 1200], fill="#0D9488")
+                draw.text((50, 1140), f"📞 {poster_cta}", fill="#FFFFFF", font=font_md)
                 
                 buf = io.BytesIO()
-                img.save(buf, format="PNG")
+                canvas.save(buf, format="PNG")
                 byte_im = buf.getvalue()
                 
-                save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", poster_title)
+                save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", poster_offer[:50])
                 with col_p2:
-                    st.image(byte_im, caption="Generated Google Maps SEO Poster (1080x1080)", use_container_width=True)
-                    st.download_button("⬇️ Download Poster (PNG)", data=byte_im, file_name=f"{selected_key}_seo_post.png", mime="image/png", use_container_width=True)
+                    st.image(byte_im, caption="3D Cartoon Health Tip Poster (WhatsApp Status & Google Post Ready)", use_container_width=True)
+                    st.download_button("⬇️ Download Cartoon Poster (PNG)", data=byte_im, file_name=f"{selected_key}_cartoon_tip.png", mime="image/png", use_container_width=True)
 
     # === ADMIN TAB 3: QR CODE ===
     with tab3:
