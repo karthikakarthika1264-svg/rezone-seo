@@ -5,20 +5,28 @@ from PIL import Image, ImageDraw, ImageFont
 import io
 import urllib.parse
 import textwrap
+import os
 from datetime import datetime
 from google import genai
 
 st.set_page_config(page_title="Rezone Solutions - Local SEO Suite", page_icon="🩺", layout="wide")
 
+# --- AUTO-DETECT LOGO (.png / .jpg / .jpeg) ---
+LOGO_PATH = None
+for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo.jpeg"]:
+    if os.path.exists(fname):
+        LOGO_PATH = fname
+        break
+
 # --- CATCHY MEDICAL SAAS DESIGN CSS ---
 st.markdown("""
 <style>
     .hero-banner {
-        background: linear-gradient(135deg, #0F4C81 0%, #008080 100%);
+        background: linear-gradient(135deg, #0A192F 0%, #0F4C81 55%, #008080 100%);
         padding: 24px 28px;
         border-radius: 16px;
         color: white;
-        box-shadow: 0 8px 20px rgba(15, 76, 129, 0.22);
+        box-shadow: 0 8px 20px rgba(10, 25, 47, 0.25);
         margin-bottom: 20px;
     }
     .hero-banner h1 {
@@ -54,6 +62,10 @@ st.markdown("""
         font-weight: 700;
         color: #111827;
         margin-top: 4px;
+    }
+    [data-testid="stImage"] img {
+        border-radius: 18px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
     }
     .stButton>button, .stDownloadButton>button {
         border-radius: 10px;
@@ -112,8 +124,13 @@ if "logged_in_user" not in st.session_state:
 
 # --- LOGIN PAGE ---
 if st.session_state.logged_in_user is None:
+    if LOGO_PATH:
+        c_l1, c_l2, c_l3 = st.columns([1.4, 1, 1.4])
+        with c_l2:
+            st.image(LOGO_PATH, use_container_width=True)
+
     st.markdown("""
-    <div class="hero-banner">
+    <div class="hero-banner" style="text-align: center;">
         <h1>🩺 Rezone Solutions — Local SEO & Clinic Retention Suite</h1>
         <p>Coimbatore Local SEO Management Portal • Automated Reviews, Reminders & AI Posters</p>
     </div>
@@ -123,9 +140,9 @@ if st.session_state.logged_in_user is None:
     with col1:
         with st.form("login_form"):
             st.subheader("🔐 Portal Login")
-            username = st.text_input("Clinic ID / Username", placeholder="e.g., rspuram_clinic or admin")
+            username = st.text_input("Clinic ID / Username (e.g., rspuram_clinic or admin)")
             password = st.text_input("Password", type="password")
-            if st.form_submit_button("Login to Dashboard", type="primary", use_container_width=True):
+            if st.form_submit_button("Login", type="primary", use_container_width=True):
                 if username in CLINICS and CLINICS[username]["password"] == password:
                     st.session_state.logged_in_user = username
                     st.rerun()
@@ -134,9 +151,9 @@ if st.session_state.logged_in_user is None:
     with col2:
         st.info("""
         *Demo Login Credentials:*
-        * *Master Admin (Full SEO Suite):* admin / admin123
-        * *Clinic 1 (RS Puram Reception):* rspuram_clinic / rs123
-        * *Clinic 2 (Saravanampatti Reception):* saravanampatti_dental / sd123
+        * *Master Admin:* admin / admin123
+        * *Clinic 1 (RS Puram):* rspuram_clinic / rs123
+        * *Clinic 2 (Saravanampatti):* saravanampatti_dental / sd123
         """)
     st.stop()
 
@@ -144,6 +161,9 @@ current_user = st.session_state.logged_in_user
 is_admin = (current_user == "admin")
 
 # --- SIDEBAR ---
+if LOGO_PATH:
+    st.sidebar.image(LOGO_PATH, use_container_width=True)
+
 st.sidebar.title("🏥 Rezone Solutions")
 if is_admin:
     st.sidebar.caption("🛡️ Master Admin Mode")
@@ -167,7 +187,7 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
 # --- CATCHY DASHBOARD HEADER & KPI CARDS ---
 st.markdown(f"""
 <div class="hero-banner">
-    <h1>📍 {clinic['name']}</h1>
+    <h1>📍 {clinic['name']} — Local SEO Dashboard</h1>
     <p>👨‍⚕️ {clinic['doctor']} • {clinic['specialty']} • {clinic['area']}</p>
 </div>
 """, unsafe_allow_html=True)
@@ -194,7 +214,7 @@ if is_admin:
 else:
     tab1, = st.tabs(["💬 1-Click WhatsApp Reminder"])
 
-# === TAB 1: WHATSAPP REMINDER (ALL USERS) ===
+# === TAB 1: 1-CLICK WHATSAPP REMINDER (FOR ALL USERS) ===
 with tab1:
     st.subheader("📲 Patient Review & Next Appointment WhatsApp Sender")
     st.caption("Receptionist tool: Select reminder type, enter patient details, and click Send.")
@@ -243,7 +263,7 @@ with tab1:
         with btn_c1:
             st.link_button("🚀 Open WhatsApp & Send Message", wa_url, type="primary", use_container_width=True)
         with btn_c2:
-            if st.button("✅ Mark as Sent (Save to Report)", use_container_width=True):
+            if st.button("✅ Mark as Sent (Save to Monthly Report)", use_container_width=True):
                 log_activity(clinic["name"], "WhatsApp Reminder", f"{rem_type} sent to {p_name} ({p_phone})")
                 st.success(f"Logged! Reminder for {p_name} saved to report.")
     else:
@@ -290,46 +310,45 @@ if is_admin:
                 default_title = "General Health & Diabetes Checkup"
                 default_body = "Evening Consultation: 5:30 PM - 9:00 PM"
 
-            poster_title = st.text_input("Poster Heading", value=default_title)
-            poster_offer = st.text_area("Health Tip / Highlight Text", value=default_body, height=90)
+            poster_title = st.text_input("Service / Camp / Tip Title", value=default_title)
+            poster_offer = st.text_area("Highlight / Timing / AI Tip", value=default_body, height=90)
             poster_cta = st.text_input("Call to Action", value=f"Book Appointment: {clinic['phone']}")
             bg_color = st.color_picker("Poster Theme Color", "#0F4C81")
             
-            if st.button("🎨 Create Printable Poster (PNG)", type="primary", use_container_width=True):
+            if st.button("🎨 Generate SEO Poster", type="primary", use_container_width=True):
                 img = Image.new("RGB", (1080, 1080), color=bg_color)
                 draw = ImageDraw.Draw(img)
                 
-                draw.rectangle([50, 50, 1030, 1030], fill="#FFFFFF", outline="#E5E7EB", width=6)
-                draw.rectangle([50, 50, 1030, 260], fill=bg_color)
+                draw.rectangle([60, 60, 1020, 1020], fill="#FFFFFF", outline="#E0E0E0", width=6)
+                draw.rectangle([60, 60, 1020, 260], fill=bg_color)
                 
-                font_lg = ImageFont.load_default(size=48)
-                font_md = ImageFont.load_default(size=36)
-                font_sm = ImageFont.load_default(size=28)
+                font_lg = ImageFont.load_default(size=52)
+                font_md = ImageFont.load_default(size=38)
+                font_sm = ImageFont.load_default(size=30)
                 
-                draw.text((90, 100), clinic["name"], fill="#FFFFFF", font=font_lg)
-                draw.text((90, 175), f"{clinic['doctor']} | {clinic['area']}", fill="#E0F2FE", font=font_sm)
+                draw.text((100, 110), clinic["name"], fill="#FFFFFF", font=font_lg)
+                draw.text((100, 185), f"{clinic['doctor']} | {clinic['area']}", fill="#E0F2FE", font=font_sm)
                 
-                draw.text((90, 315), poster_title, fill=bg_color, font=font_md)
+                draw.text((100, 320), poster_title, fill="#111827", font=font_md)
                 
-                # Soft highlight box for AI Health Tip / Offer
-                draw.rectangle([90, 390, 990, 690], fill="#F3F4F6", outline="#D1D5DB", width=3)
-                wrapped_lines = textwrap.wrap(poster_offer, width=38)
-                y_text = 425
+                draw.rectangle([100, 410, 980, 680], fill="#F3F4F6", outline="#D1D5DB", width=3)
+                wrapped_lines = textwrap.wrap(poster_offer, width=36)
+                y_text = 440
                 for line in wrapped_lines[:4]:
-                    draw.text((120, y_text), line, fill="#111827", font=font_md)
+                    draw.text((120, y_text), line, fill=bg_color, font=font_md)
                     y_text += 55
                 
-                draw.rectangle([90, 750, 990, 870], fill="#10B981")
-                draw.text((140, 790), poster_cta, fill="#FFFFFF", font=font_md)
-                draw.text((90, 935), "Trusted Healthcare in Coimbatore | Walk-ins Welcome", fill="#6B7280", font=font_sm)
+                draw.rectangle([100, 740, 980, 860], fill="#10B981")
+                draw.text((140, 780), poster_cta, fill="#FFFFFF", font=font_md)
+                draw.text((100, 930), "Trusted Healthcare in Coimbatore | Walk-ins Welcome", fill="#6B7280", font=font_sm)
                 
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")
                 byte_im = buf.getvalue()
                 
-                log_activity(clinic["name"], "AI/SEO Poster Created", poster_offer[:50])
+                log_activity(clinic["name"], "SEO Poster Created", poster_title)
                 with col_p2:
-                    st.image(byte_im, caption="Generated Google Maps & WhatsApp Poster (1080x1080)", use_container_width=True)
+                    st.image(byte_im, caption="Generated Google Maps SEO Poster (1080x1080)", use_container_width=True)
                     st.download_button("⬇️ Download Poster (PNG)", data=byte_im, file_name=f"{selected_key}_seo_post.png", mime="image/png", use_container_width=True)
 
     with tab3:
@@ -389,6 +408,6 @@ if is_admin:
             df = pd.DataFrame(st.session_state.activity_log)
             st.dataframe(df, use_container_width=True)
             csv = df.to_csv(index=False).encode("utf-8")
-            st.download_button("⬇️ Download Monthly Report (CSV / Excel)", data=csv, file_name=f"{selected_key}_monthly_report.csv", mime="text/csv")
+             st.download_button("⬇️ Download Monthly Report (CSV / Excel)", data=csv, file_name=f"{selected_key}_monthly_report.csv", mime="text/csv")
         else:
             st.info("No activities logged yet in this session. Generate a poster or send a WhatsApp reminder to see logs here!")
