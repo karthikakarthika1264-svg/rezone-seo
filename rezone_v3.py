@@ -6,13 +6,13 @@ import io
 import urllib.parse
 import textwrap
 import os
+import random
+import requests
 from datetime import datetime, timezone, timedelta
 from google import genai
-from google.genai import types
 import gspread
-from google.oauth2.service_account import Credentials
 
-st.set_page_config(page_title="Rezone Solutions - Local SEO Suite", page_icon="🩺", layout="wide")
+st.set_page_config(page_title="Rezone Solutions - Clinic Growth Suite", page_icon="🩺", layout="wide")
 
 # --- INDIAN STANDARD TIME (IST) ---
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -24,31 +24,38 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         LOGO_PATH = fname
         break
 
-# --- GOOGLE SHEETS PERMANENT DATABASE CONNECTION ---
-SHEET_NAME = "Rezone_Clinic_Logs"
-LOCAL_BACKUP_CSV = "clinic_progress_logs.csv"
+# --- GOOGLE SHEETS MULTI-TAB DATABASE (AUTO-CREATES SEPARATE TAB PER CLINIC) ---
+SHEET_NAME = "Rezone_clinic_data"
 COLUMNS = ["Date", "Clinic_ID", "Clinic_Name", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]
 
-def get_gsheet_worksheet():
+@st.cache_resource
+def get_gsheet_spreadsheet():
     if "gcp_service_account" not in st.secrets:
         return None
     try:
-        scopes = [
-            "https://googleapis.com",
-            "https://googleapis.com"
-        ]
-        creds = Credentials.from_service_account_info(
-            dict(st.secrets["gcp_service_account"]), scopes=scopes
-        )
-        client = gspread.authorize(creds)
-        sheet = client.open(SHEET_NAME).sheet1
-        return sheet
+        client = gspread.service_account_from_dict(dict(st.secrets["gcp_service_account"]))
+        return client.open(SHEET_NAME)
     except Exception as e:
-        st.sidebar.error(f"GSheet Error: {e}")
+        st.sidebar.error(f"GSheet Error: {repr(e)}")
         return None
 
-def load_logs():
-    ws = get_gsheet_worksheet()
+def get_clinic_worksheet(clinic_id):
+    spreadsheet = get_gsheet_spreadsheet()
+    if spreadsheet is None:
+        return None
+    try:
+        try:
+            ws = spreadsheet.worksheet(clinic_id)
+        except gspread.WorksheetNotFound:
+            ws = spreadsheet.add_worksheet(title=clinic_id, rows="1000", cols="10")
+            ws.append_row(COLUMNS)
+        return ws
+    except Exception as e:
+        st.sidebar.error(f"Tab Error ({clinic_id}): {repr(e)}")
+        return None
+
+def load_clinic_logs(clinic_id):
+    ws = get_clinic_worksheet(clinic_id)
     if ws is not None:
         try:
             records = ws.get_all_records()
@@ -57,15 +64,26 @@ def load_logs():
             return pd.DataFrame(columns=COLUMNS)
         except Exception:
             pass
-    if os.path.exists(LOCAL_BACKUP_CSV):
-        return pd.read_csv(LOCAL_BACKUP_CSV)
+    local_csv = f"{clinic_id}_backup_logs.csv"
+    if os.path.exists(local_csv):
+        return pd.read_csv(local_csv)
+    return pd.DataFrame(columns=COLUMNS)
+
+def load_all_clinics_logs(clinic_keys):
+    all_dfs = []
+    for cid in clinic_keys:
+        df = load_clinic_logs(cid)
+        if not df.empty:
+            all_dfs.append(df)
+    if all_dfs:
+        return pd.concat(all_dfs, ignore_index=True)
     return pd.DataFrame(columns=COLUMNS)
 
 def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, details):
     ist_now = datetime.now(IST).strftime("%Y-%m-%d %I:%M %p")
     row_values = [ist_now, clinic_id, clinic_name, action_type, patient_name, str(patient_phone), details]
     
-    ws = get_gsheet_worksheet()
+    ws = get_clinic_worksheet(clinic_id)
     if ws is not None:
         try:
             if not ws.row_values(1):
@@ -75,10 +93,76 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, d
         except Exception as e:
             st.error(f"Google Sheet Save Error: {e}")
 
-    df = load_logs()
+    local_csv = f"{clinic_id}_backup_logs.csv"
+    df = load_clinic_logs(clinic_id)
     new_row = pd.DataFrame([dict(zip(COLUMNS, row_values))])
     df = pd.concat([df, new_row], ignore_index=True)
-    df.to_csv(LOCAL_BACKUP_CSV, index=False)
+    df.to_csv(local_csv, index=False)
+
+# --- 3D CARTOON IMAGE GENERATOR (FREE & RELIABLE) ---
+def fetch_3d_cartoon_image(specialty, tip_text):
+    seed = random.randint(1000, 99999)
+    scene_desc = (
+        f"cute 3d pixar disney style animation render of a friendly Indian doctor in white coat "
+        f"and a happy smiling patient walking outdoors in morning sunlight, healthy lifestyle, "
+        f"medical care for {specialty}, soft pastel 3d clay render, vibrant colors, no text, no watermark"
+    )
+    encoded_prompt = urllib.parse.quote(scene_desc)
+    domain = "pollinations" + ".ai"
+    url = f"https://image.{domain}/prompt/{encoded_prompt}?width=640&height=640&seed={seed}&nologo=true"
+    
+    try:
+        headers = {"User-Agent": "Mozilla/5.0"}
+        response = requests.get(url, headers=headers, timeout=35)
+        if response.status_code == 200 and len(response.content) > 5000:
+            return response.content
+    except Exception:
+        pass
+    return None
+
+def build_poster_png(clinic, title, offer_text, cta_text, accent_color, cartoon_bytes):
+    canvas = Image.new("RGB", (1080, 1200), color="#F8FAFC")
+    draw = ImageDraw.Draw(canvas)
+    
+    draw.rectangle([0, 0, 1080, 170], fill=accent_color)
+    font_lg = ImageFont.load_default(size=46)
+    font_md = ImageFont.load_default(size=34)
+    font_sm = ImageFont.load_default(size=26)
+    
+    draw.text((50, 35), clinic["name"], fill="#FFFFFF", font=font_lg)
+    draw.text((50, 105), f"{clinic['doctor']} • {clinic['specialty']}", fill="#BAE6FD", font=font_sm)
+    
+    if cartoon_bytes:
+        try:
+            cartoon_img = Image.open(io.BytesIO(cartoon_bytes)).convert("RGB")
+            cartoon_img = cartoon_img.resize((620, 620))
+            canvas.paste(cartoon_img, (230, 200))
+        except Exception:
+            cartoon_bytes = None
+            
+    if not cartoon_bytes:
+        draw.rounded_rectangle([230, 200, 850, 820], radius=40, fill="#E0F2FE", outline=accent_color, width=6)
+        draw.ellipse([430, 260, 650, 480], fill="#0D9488")
+        draw.rectangle([520, 310, 560, 430], fill="#FFFFFF")
+        draw.rectangle([480, 350, 600, 390], fill="#FFFFFF")
+        draw.text((345, 530), "HEALTHY LIVING GUIDE", fill=accent_color, font=font_md)
+        draw.text((385, 585), f"By {clinic['doctor']}", fill="#0F4C81", font=font_sm)
+
+    draw.rounded_rectangle([60, 845, 1020, 1085], radius=24, fill="#FFFFFF", outline=accent_color, width=4)
+    draw.text((90, 865), f"💡 {title}", fill=accent_color, font=font_sm)
+    
+    wrapped_lines = textwrap.wrap(offer_text, width=44)
+    y_text = 915
+    for line in wrapped_lines[:3]:
+        draw.text((90, y_text), line, fill="#1E293B", font=font_md)
+        y_text += 46
+    
+    draw.rectangle([0, 1115, 1080, 1200], fill="#0D9488")
+    draw.text((50, 1140), f"📞 {cta_text}", fill="#FFFFFF", font=font_md)
+    
+    buf = io.BytesIO()
+    canvas.save(buf, format="PNG")
+    return buf.getvalue()
 
 # --- CATCHY MEDICAL SAAS DESIGN CSS ---
 st.markdown("""
@@ -139,11 +223,11 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 CLINICS = {
-    "admin": {
-        "password": "admin123",
-        "name": "Rezone Solutions (Master Admin)",
-        "doctor": "Admin",
-        "specialty": "Healthcare Local SEO & Growth",
+    "rezone": {
+        "password": "rezone123",
+        "name": "Rezone Solutions (Growth Partner)",
+        "doctor": "Growth Specialist",
+        "specialty": "Healthcare Local SEO & Clinic Growth",
         "area": "Coimbatore",
         "phone": "9876543210",
         "review_link": "https://g.page"
@@ -174,6 +258,9 @@ if "ai_generated_tip" not in st.session_state:
 if "ai_cartoon_bytes" not in st.session_state:
     st.session_state.ai_cartoon_bytes = None
 
+if "final_poster_bytes" not in st.session_state:
+    st.session_state.final_poster_bytes = None
+
 if "logged_in_user" not in st.session_state:
     st.session_state.logged_in_user = None
 
@@ -189,8 +276,8 @@ if st.session_state.logged_in_user is None:
 
     st.markdown("""
     <div class="hero-banner" style="text-align: center;">
-        <h1>🩺 Rezone Solutions — Local SEO & Clinic Retention Suite</h1>
-        <p>Coimbatore Local SEO Management Portal • Automated Reviews, Reminders & AI Cartoon Posters</p>
+        <h1>🩺 Rezone Solutions — Clinic Growth & Patient Retention Suite</h1>
+        <p>Coimbatore Healthcare Growth Portal • Automated Reviews, Reminders & AI Health Posters</p>
     </div>
     """, unsafe_allow_html=True)
     
@@ -198,7 +285,7 @@ if st.session_state.logged_in_user is None:
     with col1:
         with st.form("login_form"):
             st.subheader("🔐 Portal Login")
-            username = st.text_input("Clinic ID / Username (e.g., rspuram_clinic or admin)")
+            username = st.text_input("Clinic ID / Partner ID (e.g., rspuram_clinic or rezone)")
             password = st.text_input("Password", type="password")
             if st.form_submit_button("Login", type="primary", use_container_width=True):
                 if username in CLINICS and CLINICS[username]["password"] == password:
@@ -209,35 +296,38 @@ if st.session_state.logged_in_user is None:
                     st.error("Invalid Username or Password!")
     with col2:
         st.info("""
-        **Demo Login Credentials:**
-        * **Master Admin (SEO & Progress Reports):** `admin` / `admin123`
+        **Portal Login Credentials:**
+        * **Rezone Growth Partner (SEO & Progress Reports):** `rezone` / `rezone123`
         * **Clinic 1 (RS Puram Reception):** `rspuram_clinic` / `rs123`
         * **Clinic 2 (Saravanampatti Reception):** `saravanampatti_dental` / `sd123`
         """)
     st.stop()
 
 current_user = st.session_state.logged_in_user
-is_admin = (current_user == "admin")
+is_partner = (current_user == "rezone")
+client_keys = [k for k in CLINICS.keys() if k != "rezone"]
 
 # --- SIDEBAR ---
 if LOGO_PATH:
     st.sidebar.image(LOGO_PATH, use_container_width=True)
 
 st.sidebar.title("🏥 Rezone Solutions")
-if is_admin:
-    st.sidebar.caption("🛡️ Master Admin Mode")
+if is_partner:
+    st.sidebar.caption("🤝 Growth Partner Desk")
     selected_key = st.sidebar.selectbox(
-        "Manage Client Clinic:",
-        options=[k for k in CLINICS.keys() if k != "admin"],
+        "Supporting Clinic:",
+        options=client_keys,
         format_func=lambda x: CLINICS[x]["name"]
     )
-    if get_gsheet_worksheet() is not None:
-        st.sidebar.success("☁️ Google Sheets Sync: ACTIVE")
+    if get_gsheet_spreadsheet() is not None:
+        st.sidebar.success(f"☁️ Cloud Sync: ACTIVE (Tab: {selected_key})")
     else:
         st.sidebar.warning("⚠️ Local Storage Mode (Check GSheet Name & APIs)")
 else:
     st.sidebar.caption("👩‍⚕️ Clinic Reception Desk")
     selected_key = current_user
+    if get_gsheet_spreadsheet() is not None:
+        st.sidebar.success("☁️ Cloud Backup: Connected")
 
 clinic = CLINICS[selected_key]
 st.sidebar.info(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doctor']}\n📍 {clinic['area']}")
@@ -246,17 +336,17 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in_user = None
     st.session_state.ai_generated_tip = ""
     st.session_state.ai_cartoon_bytes = None
+    st.session_state.final_poster_bytes = None
     st.session_state.ready_chat = None
     st.rerun()
 
-# Load Logs
-logs_df = load_logs()
-clinic_logs = logs_df[logs_df["Clinic_ID"] == selected_key] if not logs_df.empty else pd.DataFrame()
+# Load Logs Specifically from That Clinic's Dedicated Tab
+clinic_logs = load_clinic_logs(selected_key)
 
 # --- DASHBOARD HEADER & LIVE KPI CARDS ---
 st.markdown(f"""
 <div class="hero-banner">
-    <h1>📍 {clinic['name']} — {'Master SEO & Progress Portal' if is_admin else 'Reception WhatsApp Desk'}</h1>
+    <h1>📍 {clinic['name']} — {'Clinic Growth & SEO Portal' if is_partner else 'Reception WhatsApp Desk'}</h1>
     <p>👨‍⚕️ {clinic['doctor']} • {clinic['specialty']} • {clinic['area']}</p>
 </div>
 """, unsafe_allow_html=True)
@@ -273,12 +363,12 @@ with k2:
 with k3:
     st.markdown(f'<div class="stat-card amber"><div class="stat-title">Reminders Sent</div><div class="stat-val">{reminders_sent}</div></div>', unsafe_allow_html=True)
 with k4:
-    st.markdown(f'<div class="stat-card purple"><div class="stat-title">Admin SEO Tasks</div><div class="stat-val">{seo_tasks}</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="stat-card purple"><div class="stat-title">Growth Partner Tasks</div><div class="stat-val">{seo_tasks}</div></div>', unsafe_allow_html=True)
 
 # ==============================================================================
 # VIEW 1: CLINIC RECEPTIONIST VIEW
 # ==============================================================================
-if not is_admin:
+if not is_partner:
     st.subheader("📲 Patient Review & Next Appointment WhatsApp Sender")
     st.caption("Enter patient details and click Prepare. Works on Mobile App, Laptop Web & PC Software.")
     
@@ -352,7 +442,7 @@ if not is_admin:
         st.info("No messages logged yet.")
 
 # ==============================================================================
-# VIEW 2: MASTER ADMIN VIEW
+# VIEW 2: REZONE GROWTH PARTNER VIEW
 # ==============================================================================
 else:
     tab1, tab2, tab3, tab4 = st.tabs([
@@ -362,48 +452,54 @@ else:
         "⭐ 1-Click Review Reply"
     ])
 
-    # === ADMIN TAB 1: PROGRESS REPORTS ===
+    # === PARTNER TAB 1: PROGRESS REPORTS ===
     with tab1:
-        st.subheader(f"📈 Monthly Progress Report — {clinic['name']}")
-        st.caption("Synced with Google Sheets — survives app reboots and updates automatically.")
+        st.subheader(f"📈 Monthly Growth Report — {clinic['name']}")
+        st.caption(f"Dedicated Google Sheet Tab: `{selected_key}` — survives app reboots and updates automatically.")
 
-        if not logs_df.empty:
-            st.markdown("#### 🏥 Overall Network Summary (All Clinics)")
-            summary_df = logs_df.groupby(["Clinic_Name", "Action_Type"]).size().unstack(fill_value=0)
+        all_logs_df = load_all_clinics_logs(client_keys)
+        if not all_logs_df.empty:
+            st.markdown("#### 🏥 Partner Clinics Summary")
+            summary_df = all_logs_df.groupby(["Clinic_Name", "Action_Type"]).size().unstack(fill_value=0)
             st.dataframe(summary_df, use_container_width=True)
 
-            st.markdown(f"#### 📋 Detailed Patient & Work Log ({clinic['name']})")
-            if not clinic_logs.empty:
-                st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]].iloc[::-1], use_container_width=True)
-                csv_data = clinic_logs.to_csv(index=False).encode("utf-8")
-                st.download_button(
-                    label=f"⬇️ Download {clinic['name']} Monthly Progress Report (CSV)",
-                    data=csv_data,
-                    file_name=f"{selected_key}_progress_report.csv",
-                    mime="text/csv",
-                    type="primary"
-                )
-            else:
-                st.info(f"No patient logs recorded yet for {clinic['name']}.")
+        st.markdown(f"#### 📋 Detailed Patient & Growth Log ({clinic['name']})")
+        if not clinic_logs.empty:
+            st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]].iloc[::-1], use_container_width=True)
+            csv_data = clinic_logs.to_csv(index=False).encode("utf-8")
+            st.download_button(
+                label=f"⬇️ Download {clinic['name']} Monthly Growth Report (CSV)",
+                data=csv_data,
+                file_name=f"{selected_key}_growth_report.csv",
+                mime="text/csv",
+                type="primary"
+            )
         else:
-            st.info("No activity recorded yet across clinics.")
+            st.info(f"No patient logs recorded yet in tab '{selected_key}'.")
 
-    # === ADMIN TAB 2: 3D CARTOON AI ILLUSTRATION POSTER ===
+    # === PARTNER TAB 2: 3D CARTOON AI ILLUSTRATION POSTER ===
     with tab2:
         st.subheader("🎨 3D Cartoon Medical Illustration & Health Tip Poster")
-        st.caption("Creates cute 3D Pixar-style cartoon medical artwork + doctor health tip (not a boring pamphlet!).")
+        st.caption("Creates cute 3D Pixar-style cartoon doctor & patient artwork + doctor health tip automatically.")
         col_p1, col_p2 = st.columns([1.1, 1])
         
         with col_p1:
             st.info(f"Specialty: **{clinic['specialty']}** ({clinic['doctor']})")
-            if st.button("🪄 Generate 3D Cartoon & AI Health Tip", type="primary", use_container_width=True):
-                if "GEMINI_API_KEY" not in st.secrets:
-                    st.error("GEMINI_API_KEY missing in Streamlit Secrets!")
-                else:
-                    with st.spinner(f"AI is writing tip & drawing 3D cartoon for {clinic['doctor']}..."):
+            poster_title = st.text_input("Poster Tagline", value="DOCTOR'S DAILY HEALTH TIP")
+            poster_offer = st.text_area(
+                "Health Tip Text",
+                value=st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Drink plenty of water and take a 20-minute morning walk daily for good health.",
+                height=80
+            )
+            poster_cta = st.text_input("Clinic Contact Footer", value=f"Appointments: {clinic['phone']} | {clinic['area']}")
+            accent_color = st.color_picker("Card Accent Color", "#0F4C81")
+
+            if st.button("🪄 Generate 3D Cartoon & AI Health Tip Poster", type="primary", use_container_width=True):
+                with st.spinner(f"Creating 3D cartoon doctor & health tip for {clinic['doctor']}..."):
+                    tip_clean = poster_offer
+                    if "GEMINI_API_KEY" in st.secrets:
                         try:
                             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-                            # 1. Generate Doctor-Specific Health Tip using Gemini 3.5 Flash-Lite
                             tip_prompt = (
                                 f"Write 1 short, friendly daily patient health tip in simple English "
                                 f"specifically related to '{clinic['specialty']}' for {clinic['doctor']} at {clinic['name']}. "
@@ -415,79 +511,46 @@ else:
                             )
                             tip_clean = tip_res.text.strip()
                             st.session_state.ai_generated_tip = tip_clean
+                        except Exception:
+                            pass
 
-                            # 2. Generate Cute 3D Cartoon using Nano Banana 2 Lite (gemini-3.1-flash-lite-image)
-                            art_prompt = (
-                                f"Cute 3D Pixar-style friendly cartoon illustration representing healthcare tip: '{tip_clean}' "
-                                f"for {clinic['specialty']}. Bright pastel medical colors, clean soft background, "
-                                f"cheerful Indian doctor and happy patient walking or smiling, NO text, NO words, NO letters in the image."
-                            )
-                            img_res = client.models.generate_content(
-                                model="gemini-3.1-flash-lite-image",
-                                contents=art_prompt,
-                                config=types.GenerateContentConfig(
-                                    response_modalities=["IMAGE"]
-                                )
-                            )
-                            for part in img_res.candidates[0].content.parts:
-                                if part.inline_data is not None:
-                                    st.session_state.ai_cartoon_bytes = part.inline_data.data
-                                    break
-                            st.success("3D Cartoon & Health Tip generated! Click 'Assemble Final Cartoon Poster' below.")
-                        except Exception as e:
-                            st.error(f"AI Generation Error: {e}")
+                    cartoon_bytes = fetch_3d_cartoon_image(clinic["specialty"], tip_clean)
+                    if cartoon_bytes:
+                        st.session_state.ai_cartoon_bytes = cartoon_bytes
+                    
+                    final_png = build_poster_png(
+                        clinic, poster_title, tip_clean, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
+                    )
+                    st.session_state.final_poster_bytes = final_png
+                    save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", tip_clean[:50])
+                    st.rerun()
 
-            poster_title = st.text_input("Poster Tagline", value="DOCTOR'S DAILY HEALTH TIP")
-            poster_offer = st.text_area(
-                "Health Tip Text",
-                value=st.session_state.ai_generated_tip if st.session_state.ai_generated_tip else "Drink plenty of water and walk daily to keep your blood sugar in check.",
-                height=80
-            )
-            poster_cta = st.text_input("Clinic Contact Footer", value=f"Appointments: {clinic['phone']} | {clinic['area']}")
-            accent_color = st.color_picker("Card Accent Color", "#0F4C81")
-            
-            if st.button("🖼️ Assemble Final Cartoon Poster (PNG)", use_container_width=True):
-                canvas = Image.new("RGB", (1080, 1200), color="#F8FAFC")
-                draw = ImageDraw.Draw(canvas)
-                
-                draw.rectangle([0, 0, 1080, 170], fill=accent_color)
-                font_lg = ImageFont.load_default(size=46)
-                font_md = ImageFont.load_default(size=34)
-                font_sm = ImageFont.load_default(size=26)
-                
-                draw.text((50, 35), clinic["name"], fill="#FFFFFF", font=font_lg)
-                draw.text((50, 105), f"{clinic['doctor']} • {clinic['specialty']}", fill="#BAE6FD", font=font_sm)
-                
-                if st.session_state.ai_cartoon_bytes:
-                    cartoon_img = Image.open(io.BytesIO(st.session_state.ai_cartoon_bytes)).convert("RGB")
-                    cartoon_img = cartoon_img.resize((620, 620))
-                    canvas.paste(cartoon_img, (230, 200))
-                else:
-                    draw.rectangle([230, 200, 850, 820], fill="#E0F2FE", outline=accent_color, width=4)
-                    draw.text((340, 490), "3D Cartoon Preview Area", fill=accent_color, font=font_md)
-                
-                draw.rectangle([60, 845, 1020, 1085], fill="#FFFFFF", outline=accent_color, width=4)
-                draw.text((90, 865), f"💡 {poster_title}", fill=accent_color, font=font_sm)
-                
-                wrapped_lines = textwrap.wrap(poster_offer, width=44)
-                y_text = 915
-                for line in wrapped_lines[:3]:
-                    draw.text((90, y_text), line, fill="#1E293B", font=font_md)
-                    y_text += 46
-                
-                draw.rectangle([0, 1115, 1080, 1200], fill="#0D9488")
-                draw.text((50, 1140), f"📞 {poster_cta}", fill="#FFFFFF", font=font_md)
-                
-                buf = io.BytesIO()
-                canvas.save(buf, format="PNG")
-                byte_im = buf.getvalue()
-                
-                save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", poster_offer[:50])
-                with col_p2:
-                    st.image(byte_im, caption="3D Cartoon Health Tip Poster (WhatsApp Status & Google Post Ready)", use_container_width=True)
-                    st.download_button("⬇️ Download Cartoon Poster (PNG)", data=byte_im, file_name=f"{selected_key}_cartoon_tip.png", mime="image/png", use_container_width=True)
+            if st.button("🔄 Refresh Poster with Edited Text", use_container_width=True):
+                final_png = build_poster_png(
+                    clinic, poster_title, poster_offer, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
+                )
+                st.session_state.final_poster_bytes = final_png
+                st.rerun()
 
-    # === ADMIN TAB 3: QR CODE ===
+        with col_p2:
+            if st.session_state.final_poster_bytes:
+                st.image(
+                    st.session_state.final_poster_bytes,
+                    caption="3D Cartoon Health Tip Poster (WhatsApp Status & Google Post Ready)",
+                    use_container_width=True
+                )
+                st.download_button(
+                    "⬇️ Download 3D Cartoon Poster (PNG)",
+                    data=st.session_state.final_poster_bytes,
+                    file_name=f"{selected_key}_3d_cartoon_poster.png",
+                    mime="image/png",
+                    type="primary",
+                    use_container_width=True
+                )
+            else:
+                st.info("Click **'🪄 Generate 3D Cartoon & AI Health Tip Poster'** on the left to create your 3D doctor & patient cartoon poster!")
+
+    # === PARTNER TAB 3: QR CODE ===
     with tab3:
         st.subheader("📱 Reception Desk Google Review QR Stand")
         review_url_input = st.text_input("Google Review Direct Link", value=clinic["review_link"])
@@ -519,7 +582,7 @@ else:
             st.image(buf_qr.getvalue(), width=320)
             st.download_button("⬇️ Download Printable QR Card", data=buf_qr.getvalue(), file_name=f"{selected_key}_review_qr.png", mime="image/png")
 
-    # === ADMIN TAB 4: REVIEW REPLY ===
+    # === PARTNER TAB 4: REVIEW REPLY ===
     with tab4:
         st.subheader("⭐ 1-Click Google Review Reply Generator")
         r_patient = st.text_input("Reviewer Name", placeholder="e.g., Suresh Kumar")
@@ -538,4 +601,4 @@ else:
         st.text_area("Ready-to-Copy Google Review Reply:", value=reply_text, height=110)
         if st.button("Log Review Reply Completed"):
             save_log(selected_key, clinic["name"], "Review Reply Generated", r_patient if r_patient else "Patient", "-", r_type)
-            st.success("Logged to Clinic Progress Report!")
+            st.success("Logged to Clinic Growth Report!")
