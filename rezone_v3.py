@@ -6,10 +6,13 @@ import io
 import urllib.parse
 import textwrap
 import os
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from google import genai
 
 st.set_page_config(page_title="Rezone Solutions - Local SEO Suite", page_icon="🩺", layout="wide")
+
+# --- INDIAN STANDARD TIME (IST) ---
+IST = timezone(timedelta(hours=5, minutes=30))
 
 # --- AUTO-DETECT LOGO (.png / .jpg / .jpeg) ---
 LOGO_PATH = None
@@ -28,8 +31,9 @@ def load_logs():
 
 def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, details):
     df = load_logs()
+    ist_now = datetime.now(IST).strftime("%Y-%m-%d %I:%M %p")
     new_row = pd.DataFrame([{
-        "Date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "Date": ist_now,
         "Clinic_ID": clinic_id,
         "Clinic_Name": clinic_name,
         "Action_Type": action_type,
@@ -134,6 +138,9 @@ if "ai_generated_tip" not in st.session_state:
 if "logged_in_user" not in st.session_state:
     st.session_state.logged_in_user = None
 
+if "ready_chat" not in st.session_state:
+    st.session_state.ready_chat = None
+
 # --- LOGIN PAGE ---
 if st.session_state.logged_in_user is None:
     if LOGO_PATH:
@@ -157,6 +164,7 @@ if st.session_state.logged_in_user is None:
             if st.form_submit_button("Login", type="primary", use_container_width=True):
                 if username in CLINICS and CLINICS[username]["password"] == password:
                     st.session_state.logged_in_user = username
+                    st.session_state.ready_chat = None
                     st.rerun()
                 else:
                     st.error("Invalid Username or Password!")
@@ -194,6 +202,7 @@ st.sidebar.success(f"Active: **{clinic['name']}**\n\n👨‍⚕️ {clinic['doct
 if st.sidebar.button("🚪 Logout", use_container_width=True):
     st.session_state.logged_in_user = None
     st.session_state.ai_generated_tip = ""
+    st.session_state.ready_chat = None
     st.rerun()
 
 # Load Logs for Live Metrics
@@ -223,11 +232,11 @@ with k4:
     st.markdown(f'<div class="stat-card purple"><div class="stat-title">Admin SEO Tasks</div><div class="stat-val">{seo_tasks}</div></div>', unsafe_allow_html=True)
 
 # ==============================================================================
-# VIEW 1: CLINIC RECEPTIONIST VIEW (ONLY WHATSAPP SENDER + THEIR SENT LOGS)
+# VIEW 1: CLINIC RECEPTIONIST VIEW (AUTO-LOG + DIRECT LAPTOP & MOBILE CHAT)
 # ==============================================================================
 if not is_admin:
     st.subheader("📲 Patient Review & Next Appointment WhatsApp Sender")
-    st.caption("Enter patient details below. Clicking Send opens that exact patient's WhatsApp chat directly.")
+    st.caption("Enter patient details and click Prepare. It automatically logs to Admin Report and opens direct WhatsApp chat.")
     
     c1, c2 = st.columns(2)
     with c1:
@@ -267,31 +276,41 @@ if not is_admin:
         msg = (f"வணக்கம் {p_name},\n\n*{clinic['name']}*-ல் நீங்கள் எடுத்த *X-Ray / பரிசோதனை அறிக்கையை (Report)* *{doc_name}* அவர்களிடம் காண்பித்து "
                f"ஆலோசனை பெறுவதற்கான நினைவூட்டல் இது. தொடர்புக்கு: *{clinic['phone']}*")
 
-    st.text_area("Message Preview (Auto-Generated):", value=msg, height=150)
+    st.text_area("Message Preview (Auto-Generated):", value=msg, height=145)
 
     clean_digits = "".join(filter(str.isdigit, p_phone))
     if p_name and len(clean_digits) >= 10:
         clean_phone = "91" + clean_digits[-10:]
         encoded_msg = urllib.parse.quote(msg)
         
-        # Direct Patient Chat Link (Opens exact patient chat in Mobile App, WhatsApp Web & PC App)
-        direct_chat_url = "https://whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
+        wa_web_url = "https://whatsapp.com" + "/send?phone=" + clean_phone + "&text=" + encoded_msg
+        wa_mob_url = "whatsapp://send?phone=" + clean_phone + "&text=" + encoded_msg
         
-        b1, b2 = st.columns(2)
-        with b1:
-            st.link_button(f"💬 Open {p_name}'s WhatsApp Chat & Send", direct_chat_url, type="primary", use_container_width=True)
-        with b2:
-            if st.button("✅ Confirm Sent (Save to Admin Report)", use_container_width=True):
-                save_log(selected_key, clinic["name"], action_category, p_name, clean_digits[-10:], rem_type)
-                st.success(f"Saved! {p_name} ({clean_digits[-10:]}) recorded in progress report.")
-                st.rerun()
+        if st.button(f"🚀 Prepare & Auto-Log Message for {p_name}", type="primary", use_container_width=True):
+            save_log(selected_key, clinic["name"], action_category, p_name, clean_digits[-10:], rem_type)
+            st.session_state.ready_chat = {
+                "name": p_name,
+                "phone": clean_digits[-10:],
+                "web_url": wa_web_url,
+                "mob_url": wa_mob_url
+            }
+            st.rerun()
+
+        if st.session_state.ready_chat and st.session_state.ready_chat["phone"] == clean_digits[-10:]:
+            rc = st.session_state.ready_chat
+            st.success(f"✅ Auto-Logged in Admin Report! Click below to open **{rc['name']}**'s chat directly:")
+            b1, b2 = st.columns(2)
+            with b1:
+                st.link_button(f"💻 Open Laptop WhatsApp Web ({rc['name']})", rc["web_url"], type="primary", use_container_width=True)
+            with b2:
+                st.link_button(f"📱 Open Mobile WhatsApp App ({rc['name']})", rc["mob_url"], use_container_width=True)
     else:
-        st.warning("Enter Patient Name and 10-digit Mobile Number to activate the Direct Chat button.")
+        st.warning("Enter Patient Name and 10-digit Mobile Number above.")
 
     st.divider()
-    st.subheader("📋 Today's Sent List (This Clinic)")
+    st.subheader("📋 Today's Sent List (Auto-Recorded)")
     if not clinic_logs.empty:
-        st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]].tail(10), use_container_width=True)
+        st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]].iloc[::-1].head(15), use_container_width=True)
     else:
         st.info("No messages logged yet.")
 
@@ -309,7 +328,7 @@ else:
     # === ADMIN TAB 1: PROGRESS REPORTS ===
     with tab1:
         st.subheader(f"📈 Monthly Progress Report — {clinic['name']}")
-        st.caption("Tracks every patient contacted by the clinic reception and every SEO task completed by Rezone.")
+        st.caption("Automatically tracks every patient contacted by clinic receptionists and every SEO task completed.")
 
         if not logs_df.empty:
             st.markdown("#### 🏥 Overall Network Summary (All Clinics)")
@@ -318,7 +337,7 @@ else:
 
             st.markdown(f"#### 📋 Detailed Patient & Work Log ({clinic['name']})")
             if not clinic_logs.empty:
-                st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]], use_container_width=True)
+                st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Details"]].iloc[::-1], use_container_width=True)
                 csv_data = clinic_logs.to_csv(index=False).encode("utf-8")
                 st.download_button(
                     label=f"⬇️ Download {clinic['name']} Monthly Progress Report (CSV)",
@@ -330,9 +349,9 @@ else:
             else:
                 st.info(f"No patient logs recorded yet for {clinic['name']}.")
         else:
-            st.info("No activity recorded yet across clinics. Once receptionists log sent messages or you create posters, progress will appear here!")
+            st.info("No activity recorded yet across clinics.")
 
-    # === ADMIN TAB 2: AI & AUTO SEO POSTER ===
+    # === ADMIN TAB 2: AI & AUTO SEO POSTER (UPDATED TO gemini-3.5-flash-lite) ===
     with tab2:
         st.subheader("🤖 AI Doctor-Specific Health Tip & SEO Poster Generator")
         col_p1, col_p2 = st.columns([1.1, 1])
@@ -359,7 +378,7 @@ else:
                                     f"Keep it under 22 words. No emojis, no hashtags, plain text only."
                                 )
                                 response = client.models.generate_content(
-                                    model="gemini-2.5-flash",
+                                    model="gemini-3.5-flash-lite",
                                     contents=prompt,
                                 )
                                 st.session_state.ai_generated_tip = response.text.strip()
