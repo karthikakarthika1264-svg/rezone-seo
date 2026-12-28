@@ -40,12 +40,17 @@ for fname in ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo
         break
 
 # ==============================================================================
-# 2. CLEAN DAY / MONTH / YEAR SELECTOR HELPER (FIXES MISSING MONTH IN CALENDAR)
+# 2. CLEAN DAY / MONTH / YEAR SELECTOR HELPER
 # ==============================================================================
 MONTH_NAMES = [
     "01 - Jan", "02 - Feb", "03 - Mar", "04 - Apr",
     "05 - May", "06 - Jun", "07 - Jul", "08 - Aug",
     "09 - Sep", "10 - Oct", "11 - Nov", "12 - Dec"
+]
+
+DEFAULT_SLOTS = [
+    "09:30 AM", "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM", "12:00 PM", "12:30 PM",
+    "05:00 PM", "05:30 PM", "06:00 PM", "06:30 PM", "07:00 PM", "07:30 PM", "08:00 PM", "08:30 PM"
 ]
 
 def clear_date_picker(label, default_dt, key_prefix):
@@ -72,7 +77,7 @@ SHEET_ID = "1ouyOOe6HKY0fJW34EDaQy9OA80VJbZusliag53S9wp8"
 LOG_COLUMNS = [
     "Date", "Clinic_ID", "Clinic_Name", "Action_Type",
     "Patient_Name", "Patient_Phone", "Treatment_Date",
-    "Next_Appointment_Date", "Details"
+    "Next_Appointment_Date", "Slot_Time", "Details"
 ]
 MASTER_COLUMNS = [
     "clinic_id", "password", "name", "doctor",
@@ -239,7 +244,11 @@ def load_clinic_logs(clinic_id):
             record_error(f"Load Logs ({clinic_id})", e)
     local_csv = f"{clinic_id}_backup_logs.csv"
     if os.path.exists(local_csv):
-        return pd.read_csv(local_csv)
+        df = pd.read_csv(local_csv)
+        for col in LOG_COLUMNS:
+            if col not in df.columns:
+                df[col] = ""
+        return df
     return pd.DataFrame(columns=LOG_COLUMNS)
 
 def load_all_clinics_logs(clinic_keys):
@@ -252,19 +261,22 @@ def load_all_clinics_logs(clinic_keys):
         return pd.concat(all_dfs, ignore_index=True)
     return pd.DataFrame(columns=LOG_COLUMNS)
 
-def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, treat_date, next_appt_date, details):
+def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, treat_date, next_appt_date, slot_time, details):
     ist_now = datetime.now(IST).strftime("%Y-%m-%d %I:%M %p")
     row_values = [
         ist_now, clinic_id, clinic_name, action_type,
         patient_name, str(patient_phone), treat_date,
-        next_appt_date, details
+        next_appt_date, slot_time, details
     ]
     
     ws = get_clinic_worksheet(clinic_id, headers=LOG_COLUMNS)
     if ws is not None:
         try:
-            if not ws.row_values(1):
+            existing_headers = ws.row_values(1)
+            if not existing_headers:
                 ws.append_row(LOG_COLUMNS)
+            elif "Slot_Time" not in existing_headers:
+                ws.update("A1:J1", [LOG_COLUMNS])
             ws.append_row(row_values)
         except Exception as e:
             record_error(f"Save Log ({clinic_id})", e)
@@ -285,19 +297,24 @@ def save_log(clinic_id, clinic_name, action_type, patient_name, patient_phone, t
     df = pd.concat([df, new_row], ignore_index=True)
     df.to_csv(local_csv, index=False)
 
-def update_appointment_status_in_sheet(clinic_id, patient_phone, old_date_str, new_date_str, new_detail=None):
+def update_appointment_in_sheet(clinic_id, patient_phone, old_date_str, new_date_str, new_slot_time=None, new_detail=None):
     ws = get_clinic_worksheet(clinic_id, headers=LOG_COLUMNS)
     updated_count = 0
     if ws is not None:
         try:
+            headers = ws.row_values(1)
+            if "Slot_Time" not in headers:
+                ws.update("A1:J1", [LOG_COLUMNS])
             records = ws.get_all_records()
             for idx, r in enumerate(records, start=2):
                 r_phone = "".join(filter(str.isdigit, str(r.get("Patient_Phone", ""))))[-10:]
                 r_next = str(r.get("Next_Appointment_Date", "")).strip()
                 if (old_date_str == "ANY" or r_next == old_date_str) and r_next not in ["", "N/A", "Cancelled"] and (patient_phone == "ALL" or r_phone == patient_phone):
                     ws.update_cell(idx, 8, new_date_str)
+                    if new_slot_time:
+                        ws.update_cell(idx, 9, new_slot_time)
                     if new_detail:
-                        ws.update_cell(idx, 9, new_detail)
+                        ws.update_cell(idx, 10, new_detail)
                     updated_count += 1
         except Exception as e:
             record_error("Appointment Update", e)
@@ -537,9 +554,10 @@ with k4:
 # VIEW 1: CLINIC RECEPTIONIST VIEW
 # ==============================================================================
 if not is_partner:
-    r_tab1, r_tab2, r_tab3 = st.tabs([
+    r_tab1, r_tab2, r_tab3, r_tab4 = st.tabs([
         "📲 Patient Follow-Up & Communication",
-        "📅 Tomorrow's Schedule & Reschedule",
+        "📅 Tomorrow's Schedule & Slot Edit",
+        "🤖 Free WhatsApp Chatbot Setup",
         "⚙️ Hospital Profile & Custom Templates"
     ])
 
@@ -554,10 +572,10 @@ if not is_partner:
             t_date_str = clear_date_picker("Treatment Date (சிகிச்சை எடுத்த தேதி)", datetime.now(IST), "treat_dt")
             
         with c2:
-            # Check if this patient phone already has an active scheduled appointment
             clean_digits = "".join(filter(str.isdigit, p_phone))
             has_existing_appt = False
             existing_appt_date = ""
+            existing_slot = ""
             if len(clean_digits) >= 10 and not clinic_logs.empty and "Patient_Phone" in clinic_logs.columns:
                 p_last10 = clean_digits[-10:]
                 matched_rows = clinic_logs[
@@ -567,8 +585,8 @@ if not is_partner:
                 if not matched_rows.empty:
                     has_existing_appt = True
                     existing_appt_date = str(matched_rows.iloc[-1]["Next_Appointment_Date"])
+                    existing_slot = str(matched_rows.iloc[-1].get("Slot_Time", ""))
 
-            # Specialty-Specific Dropdown + Custom Templates + Conditional Cancellation
             spec = clinic.get("specialty", "General")
             if "Dental" in spec:
                 base_opts = [
@@ -598,7 +616,6 @@ if not is_partner:
                     "4. Pediatric Vaccination Due Reminder"
                 ]
 
-            # Add Clinic's Own Custom Manual Templates
             custom_map = {}
             raw_custom = clinic.get("custom_templates", "").strip()
             if raw_custom:
@@ -609,28 +626,35 @@ if not is_partner:
                         base_opts.append(label)
                         custom_map[label] = t_body.strip()
 
-            # Enable Appointment Cancelled ONLY if patient has an existing appointment
             if has_existing_appt:
                 base_opts.append(f"❌ Appointment Cancelled (Scheduled: {existing_appt_date})")
-                st.info(f"📅 Active Appointment Found for this number on **{existing_appt_date}** — Cancellation option enabled.")
+                st.info(f"📅 Active Appointment Found on **{existing_appt_date}** ({existing_slot}) — Cancellation enabled.")
 
             rem_type = st.selectbox("Select Communication Purpose", base_opts)
             
             is_cancel_mode = rem_type.startswith("❌ Appointment Cancelled")
             schedule_next = st.checkbox(
-                "Set Next Appointment Date? (Alerts 1 day before in Schedule Tab)",
+                "Set Next Appointment Date & Slot? (Alerts 1 day before in Schedule Tab)",
                 value=(not is_cancel_mode),
                 disabled=is_cancel_mode
             )
             if schedule_next and not is_cancel_mode:
                 n_date_str = clear_date_picker("Next Appointment Date", datetime.now(IST) + timedelta(days=7), "next_dt")
+                s_col1, s_col2 = st.columns([1.2, 1])
+                with s_col1:
+                    chosen_slot = st.selectbox("Select Appointment Slot Time", DEFAULT_SLOTS + ["Custom Time..."], index=2)
+                with s_col2:
+                    if chosen_slot == "Custom Time...":
+                        slot_time_str = st.text_input("Enter Custom Time", value="10:15 AM")
+                    else:
+                        slot_time_str = chosen_slot
             else:
                 n_date_str = "Cancelled" if is_cancel_mode else "N/A"
+                slot_time_str = "-"
 
         hosp_address = clinic.get("address", clinic["area"])
         hosp_map = clinic.get("map_link", "https://google.com")
 
-        # Build Message Based on Selection
         if rem_type.startswith("1."):
             action_category = "Review Request"
             msg = (
@@ -662,6 +686,7 @@ if not is_partner:
                 .replace("{phone}", clinic["phone"])
                 .replace("{date}", t_date_str)
                 .replace("{next_date}", n_date_str)
+                .replace("{slot}", slot_time_str)
                 .replace("{address}", hosp_address)
             )
         else:
@@ -669,7 +694,7 @@ if not is_partner:
             msg = (
                 f"வணக்கம் *{p_name}*, 🙏\n\n"
                 f"*{clinic['name']}*-ல் *{clinic['doctor']}* அவர்களுடனான உங்கள் அடுத்த பரிசோதனை / சிகிச்சை (*{rem_type[3:]}*) "
-                f"*{n_date_str}* அன்று திட்டமிடப்பட்டுள்ளது.\n\n"
+                f"*{n_date_str}* அன்று *{slot_time_str}* மணிக்கு திட்டமிடப்பட்டுள்ளது.\n\n"
                 f"📍 *மருத்துவமனை முகவரி:* {hosp_address}\n"
                 f"🗺️ *Google Maps:* {hosp_map}\n"
                 f"📞 முன்பதிவு / நேர மாற்றத்திற்கு அழைக்கவும்: *{clinic['phone']}*\n\n"
@@ -686,8 +711,7 @@ if not is_partner:
             sms_url = f"sms:+91{p_last10}?body={encoded_msg}"
             call_url = f"tel:+91{p_last10}"
 
-            # Unique signature so the same patient entry is saved ONLY ONCE unless details change
-            current_sig = f"{selected_key}_{p_name.strip().lower()}_{p_last10}_{rem_type}_{t_date_str}_{n_date_str}"
+            current_sig = f"{selected_key}_{p_name.strip().lower()}_{p_last10}_{rem_type}_{t_date_str}_{n_date_str}_{slot_time_str}"
             already_saved = (st.session_state.saved_entry_signature == current_sig)
 
             if already_saved:
@@ -695,8 +719,8 @@ if not is_partner:
             else:
                 if st.button(f"💾 Save Log & Prepare Communication for {p_name}", type="primary", use_container_width=True):
                     if is_cancel_mode:
-                        update_appointment_status_in_sheet(selected_key, p_last10, existing_appt_date, "Cancelled", "Appointment Cancelled by Reception")
-                    save_log(selected_key, clinic["name"], action_category, p_name, p_last10, t_date_str, n_date_str, rem_type)
+                        update_appointment_in_sheet(selected_key, p_last10, existing_appt_date, "Cancelled", "-", "Appointment Cancelled by Reception")
+                    save_log(selected_key, clinic["name"], action_category, p_name, p_last10, t_date_str, n_date_str, slot_time_str, rem_type)
                     st.session_state.saved_entry_signature = current_sig
                     st.session_state.ready_chat = {
                         "name": p_name,
@@ -707,27 +731,31 @@ if not is_partner:
                     }
                     st.rerun()
 
-            if st.session_state.ready_chat and st.session_state.ready_chat["phone"] == p_last10:
+            if st.session_state.ready_chat and st.session_state.ready_chat.get("phone") == p_last10:
                 rc = st.session_state.ready_chat
-                st.success(f"✅ Log Registered Once! Choose how you want to reach **{rc['name']}**:")
+                safe_wa = rc.get("wa_url", universal_wa_url)
+                safe_call = rc.get("call_url", call_url)
+                safe_sms = rc.get("sms_url", sms_url)
+                
+                st.success(f"✅ Log Registered Once! Choose how you want to reach **{rc.get('name', p_name)}**:")
                 b_wa, b_call, b_sms = st.columns(3)
                 with b_wa:
-                    st.link_button(f"💬 Send WhatsApp", rc["wa_url"], type="primary", use_container_width=True)
+                    st.link_button("💬 Send WhatsApp", safe_wa, type="primary", use_container_width=True)
                 with b_call:
-                    st.link_button(f"📞 Direct Call", rc["call_url"], use_container_width=True)
+                    st.link_button("📞 Direct Call", safe_call, use_container_width=True)
                 with b_sms:
-                    st.link_button(f"✉️ Send SMS", rc["sms_url"], use_container_width=True)
+                    st.link_button("✉️ Send SMS", safe_sms, use_container_width=True)
         else:
             st.warning("Enter Patient Name and 10-digit Mobile Number above.")
 
         st.divider()
         st.subheader("📋 Recent Sent History")
         if not clinic_logs.empty:
-            st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Treatment_Date", "Next_Appointment_Date"]].iloc[::-1].head(15), use_container_width=True)
+            st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Treatment_Date", "Next_Appointment_Date", "Slot_Time"]].iloc[::-1].head(15), use_container_width=True)
 
-    # --- RECEPTION TAB 2: TOMORROW'S SCHEDULE & RESCHEDULE ---
+    # --- RECEPTION TAB 2: TOMORROW'S SCHEDULE, SLOT EDIT & RESCHEDULE ---
     with r_tab2:
-        st.subheader("📅 Next-Day Appointment Schedule & Doctor Leave Rescheduler")
+        st.subheader("📅 Next-Day Appointment Schedule, Slot Timing Edit & Rescheduler")
         view_date_str = clear_date_picker("Select Schedule Date (Default: Tomorrow)", datetime.now(IST) + timedelta(days=1), "sched_dt")
 
         if not clinic_logs.empty and "Next_Appointment_Date" in clinic_logs.columns:
@@ -740,7 +768,7 @@ if not is_partner:
         with st.expander("🚨 Doctor Unavailable / Leave? Bulk Shift All Appointments"):
             b_new_str = clear_date_picker("Select New Date for All Patients", datetime.now(IST) + timedelta(days=3), "bulk_dt")
             if st.button("🔄 Shift All Appointments to New Date"):
-                count = update_appointment_status_in_sheet(selected_key, "ALL", view_date_str, b_new_str)
+                count = update_appointment_in_sheet(selected_key, "ALL", view_date_str, b_new_str)
                 st.success(f"Updated {count} appointments from {view_date_str} to {b_new_str}!")
                 st.rerun()
 
@@ -748,17 +776,20 @@ if not is_partner:
             for idx, row in due_patients.iterrows():
                 pat_name = str(row.get("Patient_Name", "Patient"))
                 pat_phone = "".join(filter(str.isdigit, str(row.get("Patient_Phone", ""))))[-10:]
+                cur_slot = str(row.get("Slot_Time", "10:00 AM"))
+                if not cur_slot or cur_slot in ["-", "nan"]:
+                    cur_slot = "10:00 AM"
                 
                 with st.container(border=True):
-                    c_det, c_wa, c_call, c_res = st.columns([2.3, 1, 1, 1.4])
+                    c_det, c_wa, c_call, c_res = st.columns([2.3, 1, 1, 1.5])
                     with c_det:
-                        st.markdown(f"**👤 {pat_name}** | 📱 `{pat_phone}`")
+                        st.markdown(f"**👤 {pat_name}** | 📱 `{pat_phone}` | ⏰ **Slot: `{cur_slot}`**")
                         st.caption(f"Last Visit: {row.get('Treatment_Date', '-')} | {row.get('Details', '')}")
                     
                     with c_wa:
                         rem_msg = (
                             f"வணக்கம் *{pat_name}*, 🙏\n"
-                            f"நாளை (*{view_date_str}*) *{clinic['name']}*-ல் *{clinic['doctor']}* அவர்களுடனான உங்கள் அப்பாயிண்ட்மெண்ட் உள்ளது என்பதை நினைவூட்டுகிறோம்.\n"
+                            f"நாளை (*{view_date_str}*) *{cur_slot}* மணிக்கு *{clinic['name']}*-ல் *{clinic['doctor']}* அவர்களுடனான உங்கள் அப்பாயிண்ட்மெண்ட் உள்ளது என்பதை நினைவூட்டுகிறோம்.\n"
                             f"📍 *முகவரி:* {hosp_address}\n"
                             f"🗺️ *Maps:* {hosp_map}\n"
                             f"📞 தொடர்புக்கு: *{clinic['phone']}*"
@@ -770,26 +801,69 @@ if not is_partner:
                         st.link_button("📞 Call", f"tel:+91{pat_phone}", use_container_width=True)
                     
                     with c_res:
-                        with st.popover("🔄 Reschedule"):
-                            ns_str = clear_date_picker("Select New Date", datetime.now(IST) + timedelta(days=3), f"res_{idx}")
-                            if st.button("Save New Date", key=f"btn_res_{idx}"):
-                                update_appointment_status_in_sheet(selected_key, pat_phone, view_date_str, ns_str)
-                                st.success(f"Shifted to {ns_str}")
+                        with st.popover("⏰ Edit Slot / Date"):
+                            ns_str = clear_date_picker("Date (Keep same to edit only slot)", datetime.now(IST) + timedelta(days=1), f"res_{idx}")
+                            edit_slot = st.text_input("Edit Slot Timing", value=cur_slot, key=f"slot_ed_{idx}")
+                            if st.button("💾 Update Date & Slot", key=f"btn_res_{idx}"):
+                                update_appointment_in_sheet(selected_key, pat_phone, view_date_str, ns_str, new_slot_time=edit_slot)
+                                st.success(f"Updated to {ns_str} at {edit_slot}!")
+                            
                             resch_msg = (
                                 f"வணக்கம் *{pat_name}*, 🙏\n\n"
-                                f"எதிர்பாராத காரணங்களால் *{clinic['doctor']}* அவர்கள் *{view_date_str}* அன்று கிளினிக்கிற்கு வருகை தர இயலவில்லை. "
-                                f"உங்கள் அப்பாயிண்ட்மெண்ட் *{ns_str}* அன்று மாற்றியமைக்கப்பட்டுள்ளது (Rescheduled).\n\n"
+                                f"*{clinic['name']}*-ல் *{clinic['doctor']}* அவர்களுடனான உங்கள் அப்பாயிண்ட்மெண்ட் நேரம்/தேதி "
+                                f"*{ns_str}* அன்று *{edit_slot}* மணிக்கு மாற்றியமைக்கப்பட்டுள்ளது (Updated Slot).\n\n"
                                 f"📍 *முகவரி:* {hosp_address}\n"
-                                f"📞 நேர மாற்றத்திற்கு அழைக்கவும்: *{clinic['phone']}*\n"
+                                f"📞 சந்தேகங்களுக்கு அழைக்கவும்: *{clinic['phone']}*\n"
                                 f"நன்றி! — *{clinic['name']}*"
                             )
                             res_wa_url = "https://api." + "whatsapp.com" + f"/send?phone=91{pat_phone}&text={urllib.parse.quote(resch_msg)}"
-                            st.link_button("📲 Send New Date", res_wa_url, type="primary")
+                            st.link_button("📲 Send Updated Slot on WhatsApp", res_wa_url, type="primary")
         else:
             st.info(f"No appointments scheduled for {view_date_str}.")
 
-    # --- RECEPTION TAB 3: HOSPITAL PROFILE & MANUAL CUSTOM MESSAGE TEMPLATES ---
+    # --- RECEPTION TAB 3: 100% FREE WHATSAPP BUSINESS CHATBOT SETUP ---
     with r_tab3:
+        st.subheader("🤖 100% Free WhatsApp Auto-Chatbot Setup (Zero Cost / Freeware)")
+        st.info("""
+        **How Free WhatsApp Chatbot Works (₹0 Monthly Fee):**
+        Install the free **WhatsApp Business App** on your clinic phone, go to **Business Tools**, and copy-paste these 3 auto-reply scripts generated for your hospital!
+        """)
+
+        c_bot1, c_bot2 = st.columns(2)
+        with c_bot1:
+            st.markdown("#### 1️⃣ Greeting Message (Auto-Reply when Patient sends 'Hi')")
+            greeting_script = (
+                f"வணக்கம்! 🙏 *{clinic['name']}*-க்கு அன்புடன் வரவேற்கிறோம்.\n\n"
+                f"👨‍⚕️ *மருத்துவர்:* {clinic['doctor']} ({clinic['specialty']})\n"
+                f"🕒 *நேரம்:* காலை 9:30 – மதியம் 1:30 | மாலை 5:30 – இரவு 9:00\n"
+                f"📍 *முகவரி:* {hosp_address}\n"
+                f"🗺️ *Location:* {hosp_map}\n\n"
+                f"உடனடி முன்பதிவிற்கு (Appointment) கீழே உள்ள எண்ணை அழுத்தவும் அல்லது உங்கள் பெயரை அனுப்பவும்:\n"
+                f"👉 1️⃣ New Appointment Booking\n"
+                f"👉 2️⃣ Lab Report / Follow-up\n"
+                f"👉 3️⃣ Emergency Contact: {clinic['phone']}"
+            )
+            st.text_area("Copy & Paste into WhatsApp Business -> Greeting Message:", value=greeting_script, height=250)
+
+        with c_bot2:
+            st.markdown("#### 2️⃣ Away Message (Auto-Reply after Clinic Hours / Sunday)")
+            away_script = (
+                f"வணக்கம்! தற்போது *{clinic['name']}* ஆலோசனை நேரம் முடிந்துவிட்டது.\n\n"
+                f"நாளை காலை 9:30 மணிக்கு எங்கள் ரிசப்ஷன் குழு உங்களைத் தொடர்பு கொண்டு அப்பாயிண்ட்மெண்ட் உறுதி செய்யும். "
+                f"அவசரத் தொடர்புக்கு அழைக்கவும்: *{clinic['phone']}*\n\n"
+                f"நன்றி! — *{clinic['name']}*"
+            )
+            st.text_area("Copy & Paste into WhatsApp Business -> Away Message:", value=away_script, height=130)
+
+            st.markdown("#### 3️⃣ Quick Reply Shortcuts (Type `/book` or `/review`)")
+            quick_script = (
+                f"Shortcut `/book` -> வணக்கம்! அப்பாயிண்ட்மெண்ட் பதிவு செய்ய உங்கள் பெயர், வயது மற்றும் விரும்பும் நேரத்தை (Morning / Evening) அனுப்பவும்.\n\n"
+                f"Shortcut `/review` -> நன்றி! எங்கள் சேவை குறித்த உங்கள் 5-Star கருத்தை இங்கே பகிரவும்: {clinic['review_link']}"
+            )
+            st.text_area("Copy & Paste into WhatsApp Business -> Quick Replies:", value=quick_script, height=110)
+
+    # --- RECEPTION TAB 4: HOSPITAL PROFILE & MANUAL CUSTOM MESSAGE TEMPLATES ---
+    with r_tab4:
         st.subheader("⚙️ Hospital Profile & Custom Message Templates")
         with st.form("rec_profile_form"):
             u_name = st.text_input("Hospital / Clinic Name", value=clinic["name"])
@@ -801,7 +875,7 @@ if not is_partner:
             
             st.markdown("---")
             st.markdown("#### ✍️ Create Your Own Manual Message Templates")
-            st.caption("Format: `Template Title | Message Text` (One per line). Available tags: `{patient}`, `{doctor}`, `{clinic}`, `{phone}`, `{date}`, `{next_date}`")
+            st.caption("Format: `Template Title | Message Text` (One per line). Tags: `{patient}`, `{doctor}`, `{clinic}`, `{phone}`, `{date}`, `{next_date}`, `{slot}`")
             u_custom = st.text_area(
                 "Custom Templates (Appears in Tab 1 Dropdown automatically):",
                 value=clinic.get("custom_templates", ""),
@@ -902,7 +976,7 @@ else:
                         clinic, topic_keyword, generated_text, poster_cta, accent_color, st.session_state.ai_cartoon_bytes
                     )
                     st.session_state.final_poster_bytes = final_png
-                    save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", datetime.now(IST).strftime("%d-%m-%Y"), "N/A", topic_keyword[:50])
+                    save_log(selected_key, clinic["name"], "SEO Poster Created", "-", "-", datetime.now(IST).strftime("%d-%m-%Y"), "N/A", "-", topic_keyword[:50])
                     st.rerun()
 
             if st.button("🔄 Update Poster with Edited Tips", use_container_width=True):
@@ -960,7 +1034,7 @@ else:
         
         st.text_area("Copy & Paste into Google Business Profile:", value=rep, height=130)
         if st.button("📋 Save Reply Log"):
-            save_log(selected_key, clinic["name"], "Review Reply Generated", r_pat, "-", datetime.now(IST).strftime("%d-%m-%Y"), "N/A", r_sent)
+            save_log(selected_key, clinic["name"], "Review Reply Generated", r_pat, "-", datetime.now(IST).strftime("%d-%m-%Y"), "N/A", "-", r_sent)
             st.success("Logged to Google Sheet!")
 
     with tab5:
@@ -969,65 +1043,4 @@ else:
         with st.form("partner_add_clinic"):
             c_a1, c_a2 = st.columns(2)
             with c_a1:
-                n_id = st.text_input("New Clinic Login ID (no spaces)", placeholder="e.g., thudiyalur_ortho")
-                n_pw = st.text_input("New Clinic Password", placeholder="e.g., ortho123")
-                n_name = st.text_input("Hospital / Clinic Name", placeholder="e.g., Kovai Ortho & Physio Clinic")
-                n_doc = st.text_input("Doctor Name", placeholder="e.g., Dr. Arun")
-            with c_a2:
-                n_spec = st.selectbox("Clinic Specialty", ["Diabetes / General", "Dental", "Ortho / Physio", "Pediatric", "Multi-Speciality"])
-                n_area = st.text_input("Area", placeholder="e.g., Thudiyalur, Coimbatore")
-                n_phone = st.text_input("Phone", placeholder="e.g., 9842200000")
-                n_rev = st.text_input("Google Review Link", value="https://g.page")
-            n_addr = st.text_input("Full Hospital Address", placeholder="e.g., Mettupalayam Road, Thudiyalur, Coimbatore")
-            n_map = st.text_input("Google Maps Location Link", value="https://google.com")
-
-            if st.form_submit_button("🚀 Create Clinic & Auto-Create Google Sheet Tab", type="primary"):
-                clean_cid = n_id.strip().lower().replace(" ", "_")
-                if clean_cid and n_pw and n_name:
-                    new_clinic_obj = {
-                        "password": n_pw, "name": n_name, "doctor": n_doc,
-                        "specialty": n_spec, "area": n_area, "address": n_addr,
-                        "phone": n_phone, "review_link": n_rev, "map_link": n_map,
-                        "custom_templates": ""
-                    }
-                    ok = save_or_update_clinic_in_sheet(clean_cid, new_clinic_obj)
-                    if ok:
-                        st.success(f"✅ Clinic '{n_name}' created & new Google Sheet Tab `{clean_cid}` created automatically!")
-                    else:
-                        st.warning(f"Clinic '{n_name}' added to session, but check Google Sheet permissions below.")
-                    st.rerun()
-                else:
-                    st.error("Please enter Clinic ID, Password, and Clinic Name.")
-
-        st.divider()
-        st.markdown("### 🩺 Self-Healing System Health & Error Fixer")
-        sp = get_gsheet_spreadsheet()
-        if sp is not None:
-            st.success(f"✅ Connected to Master Google Sheet (`{SHEET_ID}`)")
-        else:
-            st.error("❌ Google Sheet Not Connected! Check Streamlit Secrets or Sheet Share Permission.")
-
-        f1, f2, f3 = st.columns(3)
-        with f1:
-            if st.button("🔄 Reconnect & Sync Clinics", use_container_width=True):
-                st.cache_resource.clear()
-                load_clinics_registry()
-                st.success("Reconnected & synced clinics!")
-                st.rerun()
-        with f2:
-            if st.button("🛠️ Repair All Missing Sheet Tabs", use_container_width=True):
-                for cid in client_keys:
-                    get_clinic_worksheet(cid, headers=LOG_COLUMNS)
-                get_clinic_worksheet("rezone_master_backup", headers=LOG_COLUMNS)
-                st.success("Verified & repaired individual tabs for all clinics!")
-        with f3:
-            if st.button("🧹 Clear Error Logs & Cache", use_container_width=True):
-                st.session_state.system_errors = []
-                st.cache_data.clear()
-                st.success("Logs & cache cleared!")
-
-        if st.session_state.system_errors:
-            st.error("🚨 Recorded System Errors (Hidden from Clinics):")
-            st.dataframe(pd.DataFrame(st.session_state.system_errors), use_container_width=True)
-        else:
-            st.info("✨ Zero errors recorded! System is healthy.")
+                n_id = st.text_input("New Clinic Login ID (no spaces)", placeholder
