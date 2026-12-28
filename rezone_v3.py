@@ -319,7 +319,6 @@ def update_appointment_in_sheet(clinic_id, patient_phone, old_date_str, new_date
         except Exception as e:
             record_error("Appointment Update", e)
     return updated_count
-
 # ==============================================================================
 # 4. KEYWORD-BASED HEALTH INFOGRAPHIC POSTER
 # ==============================================================================
@@ -415,7 +414,6 @@ def build_infographic_poster_png(clinic, keyword_title, bullet_points_text, cta_
     canvas.save(buf, format="PNG")
     return buf.getvalue()
 
-# --- CATCHY MEDICAL SAAS DESIGN CSS ---
 st.markdown("""
 <style>
     .hero-banner {
@@ -452,9 +450,6 @@ for key in ["ai_generated_tips", "ai_cartoon_bytes", "final_poster_bytes", "logg
     if key not in st.session_state:
         st.session_state[key] = "" if key == "ai_generated_tips" else None
 
-# ==============================================================================
-# 5. LOGIN PAGE
-# ==============================================================================
 if st.session_state.logged_in_user is None:
     if LOGO_PATH:
         c_l1, c_l2, c_l3 = st.columns([1.4, 1, 1.4])
@@ -495,7 +490,6 @@ current_user = st.session_state.logged_in_user
 is_partner = (current_user == "rezone")
 client_keys = [k for k in CLINICS.keys() if k != "rezone"]
 
-# --- SIDEBAR ---
 if LOGO_PATH:
     st.sidebar.image(LOGO_PATH, use_container_width=True)
 
@@ -528,7 +522,6 @@ if st.sidebar.button("🚪 Logout", use_container_width=True):
 
 clinic_logs = load_clinic_logs(selected_key)
 
-# --- DASHBOARD HEADER & KPI CARDS ---
 st.markdown(f"""
 <div class="hero-banner">
     <h1>📍 {clinic['name']} — {'Clinic Growth & Admin Portal' if is_partner else 'Reception Patient Communication Desk'}</h1>
@@ -549,10 +542,6 @@ with k3:
     st.markdown(f'<div class="stat-card amber"><div class="stat-title">Follow-Up Reminders</div><div class="stat-val">{reminders_sent}</div></div>', unsafe_allow_html=True)
 with k4:
     st.markdown(f'<div class="stat-card purple"><div class="stat-title">Growth Tasks</div><div class="stat-val">{seo_tasks}</div></div>', unsafe_allow_html=True)
-
-# ==============================================================================
-# VIEW 1: CLINIC RECEPTIONIST VIEW
-# ==============================================================================
 if not is_partner:
     r_tab1, r_tab2, r_tab3, r_tab4 = st.tabs([
         "📲 Patient Follow-Up & Communication",
@@ -753,7 +742,6 @@ if not is_partner:
         if not clinic_logs.empty:
             st.dataframe(clinic_logs[["Date", "Action_Type", "Patient_Name", "Patient_Phone", "Treatment_Date", "Next_Appointment_Date", "Slot_Time"]].iloc[::-1].head(15), use_container_width=True)
 
-    # --- RECEPTION TAB 2: TOMORROW'S SCHEDULE, SLOT EDIT & RESCHEDULE ---
     with r_tab2:
         st.subheader("📅 Next-Day Appointment Schedule, Slot Timing Edit & Rescheduler")
         view_date_str = clear_date_picker("Select Schedule Date (Default: Tomorrow)", datetime.now(IST) + timedelta(days=1), "sched_dt")
@@ -821,7 +809,6 @@ if not is_partner:
         else:
             st.info(f"No appointments scheduled for {view_date_str}.")
 
-    # --- RECEPTION TAB 3: 100% FREE WHATSAPP BUSINESS CHATBOT SETUP ---
     with r_tab3:
         st.subheader("🤖 100% Free WhatsApp Auto-Chatbot Setup (Zero Cost / Freeware)")
         st.info("""
@@ -862,7 +849,6 @@ if not is_partner:
             )
             st.text_area("Copy & Paste into WhatsApp Business -> Quick Replies:", value=quick_script, height=110)
 
-    # --- RECEPTION TAB 4: HOSPITAL PROFILE & MANUAL CUSTOM MESSAGE TEMPLATES ---
     with r_tab4:
         st.subheader("⚙️ Hospital Profile & Custom Message Templates")
         with st.form("rec_profile_form"):
@@ -894,9 +880,6 @@ if not is_partner:
                 st.success("Saved! Your hospital details and custom templates are ready.")
                 st.rerun()
 
-# ==============================================================================
-# VIEW 2: REZONE GROWTH PARTNER VIEW
-# ==============================================================================
 else:
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "📊 Clinic Progress & Reports",
@@ -1043,4 +1026,65 @@ else:
         with st.form("partner_add_clinic"):
             c_a1, c_a2 = st.columns(2)
             with c_a1:
-                n_id = st.text_input("New Clinic Login ID (no spaces)", placeholder
+                n_id = st.text_input("New Clinic Login ID (no spaces)", placeholder="e.g., thudiyalur_ortho")
+                n_pw = st.text_input("New Clinic Password", placeholder="e.g., ortho123")
+                n_name = st.text_input("Hospital / Clinic Name", placeholder="e.g., Kovai Ortho & Physio Clinic")
+                n_doc = st.text_input("Doctor Name", placeholder="e.g., Dr. Arun")
+            with c_a2:
+                n_spec = st.selectbox("Clinic Specialty", ["Diabetes / General", "Dental", "Ortho / Physio", "Pediatric", "Multi-Speciality"])
+                n_area = st.text_input("Area", placeholder="e.g., Thudiyalur, Coimbatore")
+                n_phone = st.text_input("Phone", placeholder="e.g., 9842200000")
+                n_rev = st.text_input("Google Review Link", value="https://g.page")
+            n_addr = st.text_input("Full Hospital Address", placeholder="e.g., Mettupalayam Road, Thudiyalur, Coimbatore")
+            n_map = st.text_input("Google Maps Location Link", value="https://google.com")
+
+            if st.form_submit_button("🚀 Create Clinic & Auto-Create Google Sheet Tab", type="primary"):
+                clean_cid = n_id.strip().lower().replace(" ", "_")
+                if clean_cid and n_pw and n_name:
+                    new_clinic_obj = {
+                        "password": n_pw, "name": n_name, "doctor": n_doc,
+                        "specialty": n_spec, "area": n_area, "address": n_addr,
+                        "phone": n_phone, "review_link": n_rev, "map_link": n_map,
+                        "custom_templates": ""
+                    }
+                    ok = save_or_update_clinic_in_sheet(clean_cid, new_clinic_obj)
+                    if ok:
+                        st.success(f"✅ Clinic '{n_name}' created & new Google Sheet Tab `{clean_cid}` created automatically!")
+                    else:
+                        st.warning(f"Clinic '{n_name}' added to session, but check Google Sheet permissions below.")
+                    st.rerun()
+                else:
+                    st.error("Please enter Clinic ID, Password, and Clinic Name.")
+
+        st.divider()
+        st.markdown("### 🩺 Self-Healing System Health & Error Fixer")
+        sp = get_gsheet_spreadsheet()
+        if sp is not None:
+            st.success(f"✅ Connected to Master Google Sheet (`{SHEET_ID}`)")
+        else:
+            st.error("❌ Google Sheet Not Connected! Check Streamlit Secrets or Sheet Share Permission.")
+
+        f1, f2, f3 = st.columns(3)
+        with f1:
+            if st.button("🔄 Reconnect & Sync Clinics", use_container_width=True):
+                st.cache_resource.clear()
+                load_clinics_registry()
+                st.success("Reconnected & synced clinics!")
+                st.rerun()
+        with f2:
+            if st.button("🛠️ Repair All Missing Sheet Tabs", use_container_width=True):
+                for cid in client_keys:
+                    get_clinic_worksheet(cid, headers=LOG_COLUMNS)
+                get_clinic_worksheet("rezone_master_backup", headers=LOG_COLUMNS)
+                st.success("Verified & repaired individual tabs for all clinics!")
+        with f3:
+            if st.button("🧹 Clear Error Logs & Cache", use_container_width=True):
+                st.session_state.system_errors = []
+                st.cache_data.clear()
+                st.success("Logs & cache cleared!")
+
+        if st.session_state.system_errors:
+            st.error("🚨 Recorded System Errors (Hidden from Clinics):")
+            st.dataframe(pd.DataFrame(st.session_state.system_errors), use_container_width=True)
+        else:
+            st.info("✨ Zero errors recorded! System is healthy.")
